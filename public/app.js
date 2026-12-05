@@ -83,7 +83,7 @@ async function enterApp(user){
   try{await loadServers();await loadConversations();await refreshNotificationCount()}catch(error){showToast(error.message)}connectSocket();
 }
 async function exitApp(expired=false){
-  clearTimeout(unreadTimer);clearTimeout(readTimer);unreadVersion++;unreadCounts={};
+  clearTimeout(unreadTimer);clearTimeout(readTimer);unreadVersion++;unreadCounts={};lastRead=null;pendingRead=null;
   cancelClip();
   clearTyping();
   OrbitVoice.reset();
@@ -122,7 +122,7 @@ function selectServer(item){
   server=item;channel=null;activeConversation=null;$('serverName').textContent=item.name;$('welcomeTitle').textContent=`Bienvenue dans ${item.name}`;renderServers();renderConversations();renderChannels();loadMembers();
   $('messageText').value='';const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
 }
-let unreadCounts={},unreadTimer,unreadVersion=0,readTimer;
+let unreadCounts={},unreadTimer,unreadVersion=0,readTimer,lastRead=null,pendingRead=null;
 function scheduleUnread(){
   clearTimeout(unreadTimer);const version=++unreadVersion,user=activeUser;
   if(!user)return;
@@ -131,11 +131,18 @@ function scheduleUnread(){
 function acknowledge(){
   clearTimeout(readTimer);
   const room=currentRoom(),last=$('messages').querySelector('.message:last-child')?.dataset.id,user=activeUser;
-  const box=$('messages');
-  if(!room||!last||document.hidden||browsingHistory||box.scrollHeight-box.scrollTop-box.clientHeight>100)return;
-  readTimer=setTimeout(async()=>{try{if(activeUser!==user||document.hidden||JSON.stringify(room)!==JSON.stringify(currentRoom()))return;
-    await request('/api/unread',{...room,last},'PUT');scheduleUnread()
-  }catch(error){if(activeUser===user)showToast(error.message)}},180);
+  const box=$('messages'),key=JSON.stringify(room);
+  const visible=()=>!document.hidden&&!browsingHistory&&box.scrollHeight-box.scrollTop-box.clientHeight<=100;
+  if(!user||!room||!last||lastRead===last||pendingRead?.last===last||!visible())return;
+  readTimer=setTimeout(async()=>{
+    if(activeUser!==user||!visible()||key!==JSON.stringify(currentRoom()))return;
+    const attempt={last};pendingRead=attempt;
+    try{
+      await request('/api/unread',{...room,last},'PUT');
+      if(activeUser===user&&pendingRead===attempt){lastRead=last;scheduleUnread()}
+    }catch(error){if(activeUser===user)showToast(error.message)}
+    finally{if(pendingRead===attempt)pendingRead=null}
+  },180);
 }
 $('messages').addEventListener('scroll',acknowledge,{passive:true});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){acknowledge();scheduleUnread()}});
@@ -317,7 +324,9 @@ async function loadPage(direction){
     if(direction||browsingHistory){box.querySelectorAll('.message').forEach(row=>row.remove());seenIds.clear()}
     browsingHistory=result.newer;
     result.messages.forEach(message=>addMessage(message,true));
-    $('historyNav').hidden=!result.older&&!result.newer;$('olderPage').disabled=!result.older;$('newerPage').disabled=!result.newer;$('latestPage').disabled=!result.newer;
+    let trimmed=false;
+    while(seenIds.size>150){const first=box.querySelector('.message');seenIds.delete(first.dataset.id);first.remove();trimmed=true}
+    $('historyNav').hidden=!trimmed&&!result.older&&!result.newer;$('olderPage').disabled=!trimmed&&!result.older;$('newerPage').disabled=!result.newer;$('latestPage').disabled=!result.newer;
     $('status').textContent=seenIds.size?'':'Pas encore de messages.';applyMessageSearch();box.scrollTop=direction?0:box.scrollHeight;acknowledge();
   }catch(error){if(sequence===pageSequence)$('status').textContent=error.message}
 }

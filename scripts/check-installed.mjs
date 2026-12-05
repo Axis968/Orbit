@@ -173,6 +173,13 @@ try {
       })()`);
       await wait("Array.from(document.querySelectorAll('img.chat-media')).some(i=>i.alt.includes("+JSON.stringify(kind+".png")+")&&i.naturalWidth===2)");
     }
+    await wait("lastRead===document.querySelector('#messages .message:last-child')?.dataset.id&&!!lastRead");
+    const writes=()=>evaluate("performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/api/unread')).length");
+    await new Promise(resolve=>setTimeout(resolve,750));
+    const beforeScroll=await writes();
+    for(let i=0;i<3;i++){await evaluate("document.getElementById('messages').dispatchEvent(new Event('scroll'))");await new Promise(resolve=>setTimeout(resolve,250))}
+    assert.equal(await writes(),beforeScroll);
+    console.log('PASS Repeated scroll events at the last read message issue no unread requests');
     console.log('PASS Drop and paste events uploaded and decoded PNGs in a private conversation');
   }
   assert.deepEqual(errors,[]);
