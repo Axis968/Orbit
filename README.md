@@ -48,3 +48,9 @@ Lance les tests d’intégration avec `npm test`. Ils démarrent un serveur temp
 - Electron pour l’application de bureau Windows.
 - Node.js, SQLite et WebSocket pour le serveur local.
 - `electron-builder` et NSIS pour le setup Windows.
+
+## Navigation et confort
+
+- `Ctrl+F` (ou `⌘F` sur Mac) lance la recherche locale dans les 100 derniers messages chargés du salon ou de la conversation ouverte.
+- Le bouton ☼ / ☾ alterne entre les thèmes sombre et clair; le choix est conservé sur l’appareil.
+- Survole un message pour afficher ses actions; `ID` copie son identifiant lorsque l’application a accès au presse-papiers.

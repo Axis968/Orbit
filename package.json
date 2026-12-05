@@ -1,6 +1,6 @@
 {
   "name": "orbit-chat",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Orbit - community chat for Windows",
   "main": "desktop/main.cjs",
   "author": "Orbit",
@@ -19,9 +19,6 @@
   "build": {
     "appId": "com.orbit.chat",
     "productName": "Orbit",
-    "toolsets": {
-      "nsis": "1.2.1"
-    },
     "asar": false,
     "files": [
       "desktop/**/*",

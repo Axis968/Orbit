@@ -1,9 +1,8 @@
 name: Windows installer
-
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths: [package.json, .github/workflows/windows-installer.yml]
   workflow_dispatch:
 
 permissions:
@@ -12,38 +11,39 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
+    timeout-minutes: 25
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run backend tests
-        run: npm test
-
+      - run: npm ci
+      - run: npm test
       - name: Build Windows installer
-        run: npm run dist:win
-
-      - name: Publish installer
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.3.0-secure-start-fix
-          target_commitish: ${{ github.sha }}
-          name: Orbit 1.3.0 – correctif du démarrage sécurisé
-          body: |
-            Installateur Windows 64 bits construit depuis le code source publié.
-
-            Ce build inclut le correctif qui permet à l’application de recevoir le signal de démarrage du service local.
-          prerelease: true
-          make_latest: false
-          overwrite_files: true
-          files: release/Orbit-Setup-1.3.0-x64.exe
+        run: npm run dist:win -- --publish never
+      - name: Install and launch Orbit
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'Orbit-smoke'
+          $setup = Start-Process './release/Orbit-Setup-1.4.0-x64.exe' -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
+          $exe = Join-Path $dest 'Orbit.exe'
+          $proc = Start-Process $exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              Start-Sleep -Seconds 1
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "Orbit exited with $($proc.ExitCode)" }
+            } until ($proc.MainWindowTitle -eq 'Orbit — espace de discussion' -or (Get-Date) -ge $deadline)
+            if ($proc.MainWindowTitle -ne 'Orbit — espace de discussion') {
+              Get-ChildItem $env:APPDATA -Filter orbit-launch.log -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 30 }
+              throw 'Chat window did not appear'
+            }
+          } finally { if (!$proc.HasExited) { $proc.CloseMainWindow() | Out-Null } }
+      - name: Publish Orbit 1.4
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.4.0 release/Orbit-Setup-1.4.0-x64.exe --target "${{ github.sha }}" --title "Orbit 1.4" --notes "Windows 64 bits. Recherche dans les messages chargés (Ctrl+F), thème clair ou sombre, copie des identifiants de message et correctif de démarrage. Installateur non signé."
