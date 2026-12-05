@@ -63,7 +63,7 @@ async function exitApp(expired=false){
   OrbitVoice.reset();
   if(!expired){try{await request('/api/logout',{})}catch(error){showToast(error.message);return}}
   server=channel=activeConversation=subscribedRoom=null;servers=[];conversations=[];searchInput.value='';$('messageText').value='';$('memberList').replaceChildren();$('memberNote').textContent='';applyMessageSearch();if($('actionDialog').open)$('actionDialog').close();
-  activeUser=null;clearTimeout(reconnectTimer);reconnectTimer=null;if(socket){socket.onclose=null;socket.close();socket=null}
+  draftGeneration++;for(const draft of pendingDrafts.values())clearTimeout(draft.timer);pendingDrafts.clear();activeUser=null;clearTimeout(reconnectTimer);reconnectTimer=null;if(socket){socket.onclose=null;socket.close();socket=null}
   app.classList.add('hidden');auth.classList.remove('hidden');$('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
   setAuthMode(false);
 }
@@ -108,22 +108,34 @@ function selectChannel(item){
   syncSubscription();
   loadMessages();
 }
-function draftKey(){
-  const room=currentRoom();
-  return activeUser&&room?'orbit.draft.'+activeUser.id+'.'+JSON.stringify(room):null;
+const pendingDrafts=new Map();
+let draftGeneration=0;
+function draftUrl(){return '/api/draft?'+new URLSearchParams(currentRoom())}
+function flushDraft(url){
+  const entry=pendingDrafts.get(url);
+  if(!entry||entry.sending)return;
+  clearTimeout(entry.timer);entry.sending=true;
+  const value=entry.value;
+  request(url,{body:value},'PUT').then(()=>{
+    entry.sending=false;
+    if(value!==entry.value)flushDraft(url);else pendingDrafts.delete(url);
+  }).catch(error=>{entry.sending=false;showToast(error.message)});
 }
 function saveDraft(){
-  const key=draftKey();
-  if(!key)return;
-  try{
-    if($('messageText').value)localStorage.setItem(key,$('messageText').value);
-    else localStorage.removeItem(key);
-  }catch{showToast('Le brouillon ne peut pas être enregistré sur cet appareil.')}
+  if(!currentRoom())return;
+  draftGeneration++;
+  const url=draftUrl(),entry=pendingDrafts.get(url)||{};
+  clearTimeout(entry.timer);entry.value=$('messageText').value;
+  pendingDrafts.set(url,entry);entry.timer=setTimeout(()=>flushDraft(url),220);
 }
 function restoreDraft(){
-  try{return localStorage.getItem(draftKey())||''}catch{return ''}
+  const url=draftUrl(),version=++draftGeneration;
+  if(pendingDrafts.has(url))return pendingDrafts.get(url).value;
+  request(url).then(result=>{if(version===draftGeneration&&currentRoom()&&draftUrl()===url)$('messageText').value=result.body}).catch(error=>{if(version===draftGeneration)showToast(error.message)});
+  return '';
 }
 $('messageText').addEventListener('input',saveDraft);
+$('messageText').addEventListener('blur',()=>{if(currentRoom())flushDraft(draftUrl())});
 let subscribedRoom=null;
 function currentRoom(){return channel?{channelId:channel.id}:activeConversation?{conversationId:activeConversation.id}:null}
 function isSelected(message){return Boolean(message&&((channel&&channel.id===message.channelId)||(activeConversation&&activeConversation.id===message.conversationId)))}

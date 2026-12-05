@@ -75,7 +75,7 @@ try {
     await wait("Array.from(document.querySelectorAll('#channelList button')).some(b=>b.textContent.includes('controle'))");
     await evaluate("Array.from(document.querySelectorAll('#channelList button')).find(b=>b.textContent.includes('controle')).click()");
     await wait(countMessage('Installation vérifiée')+'===1');
-    assert.equal(await evaluate(el('messageText')+'.value'),'Brouillon persistant');
+    await wait(el('messageText')+".value==='Brouillon persistant'");
     await click('openNotes');await wait("document.querySelector('#workspaceContent textarea')?.value==='Note Windows'");await click('closeWorkspace');
     console.log('PASS Restart restored account, channel history and theme');
     await click('logout');

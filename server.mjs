@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
+import {draftMigration,draftRoutes} from './backend/drafts.mjs';
 import {attachmentMigration,attachmentRoutes} from './backend/attachments.mjs';
 import {iceConfiguration} from './backend/ice.mjs';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
@@ -153,7 +154,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration
+  },workspaceMigration,attachmentMigration,draftMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -307,6 +308,7 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
+const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
 const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID});
@@ -316,6 +318,7 @@ async function api(req, res, url) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/draft')return handleDraft(req,res,url);
   if(path==='/api/attachments')return handleAttachment(req,res,url);
   if(path==='/api/ice'&&req.method==='GET'){
     const user=currentUser(req);
