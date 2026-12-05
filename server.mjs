@@ -239,9 +239,15 @@ function canManageServer(userId, serverId) {
 function canAccessConversation(userId,conversationId){
   return db.prepare('SELECT c.id,c.name,c.kind FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE c.id=? AND m.user_id=?').get(conversationId,userId)||null;
 }
+function closeSessions(matches) {
+  for (const ws of sockets) if (matches(ws)) ws.close(4001,'Session ended');
+}
 function sendToChannel(channelId, event) {
   const payload = JSON.stringify(event);
-  for (const socket of sockets) if (socket.readyState === WebSocket.OPEN && socket.channels.has(`channel:${channelId}`)) socket.send(payload);
+  for (const socket of sockets) if (socket.readyState === WebSocket.OPEN && socket.channels.has(`channel:${channelId}`)) {
+    if (canAccessChannel(socket.user.id,channelId)) socket.send(payload);
+    else socket.channels.delete(`channel:${channelId}`);
+  }
 }
 function sendToConversation(conversationId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.channels.has(`conversation:${conversationId}`))socket.send(payload)}
 function sendToUser(userId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.user.id===userId)socket.send(payload)}
@@ -262,13 +268,18 @@ function limited(req, key, max, windowMs) {
   return item.count > max;
 }
 async function body(req) {
-  let raw = '', size = 0;
+  const chunks=[];
+  let size=0;
   for await (const chunk of req) {
     size += chunk.length;
     if (size > 12_000) throw Object.assign(new Error('Request too large'), { status:413 });
-    raw += chunk;
+    chunks.push(chunk);
   }
-  try { return JSON.parse(raw || '{}'); }
+  try {
+    const value=JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();
+    return value;
+  }
   catch { throw Object.assign(new Error('Invalid JSON'), { status:400 }); }
 }
 function cookies(req) {
@@ -295,7 +306,7 @@ function passwordDigest(password, salt) {
 }
 async function api(req, res, url) {
   const path = url.pathname;
-  if (req.method === 'POST') {
+  if (!['GET','HEAD'].includes(req.method)) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
@@ -321,12 +332,17 @@ async function api(req, res, url) {
     if (!valid) return json(res,401,{error:'Username or password is incorrect.'});
     ensureDefaultCommunity(user.id);
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+    closeSessions(ws=>ws.user.id===user.id);
     const token = makeSession(user.id);
     return json(res,200,{user:{id:user.id,username:user.username}},{'Set-Cookie':sessionCookie(token)});
   }
   if (path === '/api/logout' && req.method === 'POST') {
     const token = cookies(req).orbit_session;
-    if (token) db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hashToken(token));
+    if (token) {
+      const digest=hashToken(token);
+      db.prepare('DELETE FROM sessions WHERE token_hash=?').run(digest);
+      closeSessions(ws=>ws.sessionHash===digest);
+    }
     return json(res,200,{ok:true},{'Set-Cookie':clearCookie});
   }
   if (path === '/api/me' && req.method === 'GET') {
@@ -573,15 +589,25 @@ server.on('upgrade',(req,socket,head)=>{
     if(url.pathname!=='/socket' || !originAllowed(req, origin)) { socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return; }
     const user=currentUser(req);
     if(!user) { socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');socket.destroy();return; }
-    wss.handleUpgrade(req,socket,head,ws=>{ws.user=user;ws.channels=new Set();sockets.add(ws);wss.emit('connection',ws,req);});
+    const sessionHash=hashToken(cookies(req).orbit_session);
+    const session=db.prepare('SELECT expires_at FROM sessions WHERE token_hash=?').get(sessionHash);
+    wss.handleUpgrade(req,socket,head,ws=>{
+      ws.user=user;ws.sessionHash=sessionHash;ws.channels=new Set();sockets.add(ws);
+      const expiry=setTimeout(()=>ws.close(4001,'Session expired'),Math.max(1,session.expires_at-now()));
+      ws.once('close',()=>clearTimeout(expiry));
+      wss.emit('connection',ws,req);
+    });
   } catch { socket.destroy(); }
 });
 wss.on('connection',ws=>{
   ws.send(JSON.stringify({type:'ready'}));
   ws.on('message',raw=>{
     let data;try{data=JSON.parse(raw.toString())}catch{return}
+    if(!data||typeof data!=='object'||Array.isArray(data))return;
     if(data.type==='subscribe' && (typeof data.channelId==='string'||typeof data.conversationId==='string')) {
-      const channelId=data.channelId,conversationId=data.conversationId,subscription=channelId?`channel:${channelId}`:`conversation:${conversationId}`;
+      const channelId=data.channelId,conversationId=data.conversationId;
+      if ((channelId!==undefined && typeof channelId!=='string') || (conversationId!==undefined && typeof conversationId!=='string') || Boolean(channelId)===Boolean(conversationId))return;
+      const subscription=channelId?`channel:${channelId}`:`conversation:${conversationId}`;
       if(ws.channels.size>=50 && !ws.channels.has(subscription)) { ws.send(JSON.stringify({type:'error',error:'Subscription limit reached.'}));return; }
       if(channelId&&!canAccessChannel(ws.user.id,channelId)) { ws.send(JSON.stringify({type:'error',error:'Channel access denied.',channelId}));return; }
       if(conversationId&&!canAccessConversation(ws.user.id,conversationId)) { ws.send(JSON.stringify({type:'error',error:'Conversation access denied.',conversationId}));return; }

@@ -26,24 +26,28 @@ jobs:
         shell: pwsh
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'Orbit-smoke'
-          $setup = Start-Process './release/Orbit-Setup-1.4.0-x64.exe' -ArgumentList "/S /D=$dest" -Wait -PassThru
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = Start-Process "./release/Orbit-Setup-$version-x64.exe" -ArgumentList "/S /D=$dest" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
           $exe = Join-Path $dest 'Orbit.exe'
-          $proc = Start-Process $exe -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(60)
-            do {
-              Start-Sleep -Seconds 1
+          $profileDir = Join-Path $env:RUNNER_TEMP 'Orbit-smoke-profile'
+          foreach ($phase in @('--fresh','--restart')) {
+            $proc = Start-Process $exe -ArgumentList "--remote-debugging-address=127.0.0.1 --remote-debugging-port=9323 --user-data-dir=`"$profileDir`"" -PassThru
+            try {
+              node scripts/check-installed.mjs $phase
+              if ($LASTEXITCODE -ne 0) { throw "Installed Orbit failed $phase" }
+            } finally {
               $proc.Refresh()
-              if ($proc.HasExited) { throw "Orbit exited with $($proc.ExitCode)" }
-            } until ($proc.MainWindowTitle -eq 'Orbit — espace de discussion' -or (Get-Date) -ge $deadline)
-            if ($proc.MainWindowTitle -ne 'Orbit — espace de discussion') {
-              Get-ChildItem $env:APPDATA -Filter orbit-launch.log -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 30 }
-              throw 'Chat window did not appear'
+              if (!$proc.HasExited) {
+                $proc.CloseMainWindow() | Out-Null
+                if (!$proc.WaitForExit(15000)) { throw 'Orbit did not exit after closing its window' }
+                if ($proc.ExitCode -ne 0) { throw "Orbit exited with $($proc.ExitCode)" }
+              } else { throw "Orbit ended unexpectedly with $($proc.ExitCode)" }
             }
-          } finally { if (!$proc.HasExited) { $proc.CloseMainWindow() | Out-Null } }
-      - name: Publish Orbit 1.4
+          }
+      - name: Publish tested Windows installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.4.0 release/Orbit-Setup-1.4.0-x64.exe --target "${{ github.sha }}" --title "Orbit 1.4" --notes "Windows 64 bits. Recherche dans les messages chargés (Ctrl+F), thème clair ou sombre, copie des identifiants de message et correctif de démarrage. Installateur non signé."
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          gh release create "v$version" "release/Orbit-Setup-$version-x64.exe" --target "${{ github.sha }}" --title "Orbit $version" --notes "Correctifs Windows pour les dialogues, la messagerie en temps réel, la recherche et la conservation du thème au redémarrage. Installateur x64 non signé."

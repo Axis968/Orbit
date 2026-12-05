@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import WebSocket from 'ws';
+
+// The release job launches the installed executable with a loopback debugging
+// port and a fresh profile. Regular Orbit launches do not enable this port.
+const restart=process.argv.includes('--restart');
+async function until(description, check) {
+  const end=Date.now()+20000;
+  while(Date.now()<end) {
+    const value=await check();
+    if(value)return value;
+    await delay(100);
+  }
+  throw new Error('Timed out waiting for '+description);
+}
+const page=await until('installed chat window', async()=>{
+  try {
+    const pages=await (await fetch('http://127.0.0.1:9323/json/list')).json();
+    return pages.find(item=>item.type==='page' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(item.url));
+  }catch{return false}
+});
+const ws=new WebSocket(page.webSocketDebuggerUrl);
+await once(ws,'open');
+let id=0;
+const pending=new Map(),errors=[];
+ws.on('message',raw=>{
+  const data=JSON.parse(raw);
+  if(data.method==='Runtime.exceptionThrown')errors.push(data.params.exceptionDetails.exception?.description||data.params.exceptionDetails.text);
+  const handler=pending.get(data.id);
+  if(handler){pending.delete(data.id);if(data.error)handler.reject(new Error(data.error.message));else handler.resolve(data.result)}
+});
+function call(method,params={}) {
+  const key=++id;
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{pending.delete(key);reject(new Error(method+' timed out'))},10000);
+    pending.set(key,{resolve:value=>{clearTimeout(timer);resolve(value)},reject:error=>{clearTimeout(timer);reject(error)}});
+    ws.send(JSON.stringify({id:key,method,params}));
+  });
+}
+async function evaluate(expression) {
+  const result=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);
+  return result.result.value;
+}
+const el=id=>'document.getElementById('+JSON.stringify(id)+')';
+const click=id=>evaluate(el(id)+'.click()');
+const fill=(id,value)=>evaluate(el(id)+'.value='+JSON.stringify(value));
+const wait=expr=>until(expr,()=>evaluate(expr));
+const heading=name=>wait(el('channelName')+'.textContent==='+JSON.stringify(name));
+const countMessage=value=>"Array.from(document.querySelectorAll('.message-body p')).filter(n=>n.textContent==="+JSON.stringify(value)+").length";
+async function answer(value) {
+  await wait(el('actionDialog')+'.open');
+  await fill('dialogInput',value);
+  await click('dialogAccept');
+}
+const origin=new URL(page.url).origin;
+let cookie;
+async function post(path,data) {
+  const response=await fetch(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(data)});
+  const result=await response.json();
+  assert.ok(response.ok,path+' '+JSON.stringify(result));
+  if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+  return result;
+}
+try {
+  await call('Runtime.enable');
+  if(restart){
+    await wait(el('currentName')+".textContent==='OrbitTester'");
+    await wait("document.documentElement.dataset.theme==='light'");
+    await wait("Array.from(document.querySelectorAll('#serverList button')).some(b=>b.title==='Windows QA')");
+    await evaluate("Array.from(document.querySelectorAll('#serverList button')).find(b=>b.title==='Windows QA').click()");
+    await wait("Array.from(document.querySelectorAll('#channelList button')).some(b=>b.textContent.includes('controle'))");
+    await evaluate("Array.from(document.querySelectorAll('#channelList button')).find(b=>b.textContent.includes('controle')).click()");
+    await wait(countMessage('Installation vérifiée')+'===1');
+    console.log('PASS Restart restored account, channel history and theme');
+    await click('logout');
+    await wait("!document.getElementById('auth').classList.contains('hidden')");
+  }else{
+    await click('authSwitch');
+    await fill('username','OrbitTester');await fill('password','Orbit-Test-Password-984');
+    await click('authSubmit');
+    await wait(el('connectionState')+".classList.contains('connected')");
+    await click('createServer');await answer('Windows QA');
+    await wait(el('serverName')+".textContent==='Windows QA'");
+    await click('createChannel');await answer('controle');await answer('texte');await heading('controle');
+    await fill('messageText','Installation vérifiée');await evaluate(el('messageForm')+'.requestSubmit()');
+    await wait(countMessage('Installation vérifiée')+'===1');
+    await fill('messageSearch','inconnu');await evaluate(el('messageSearch')+".dispatchEvent(new Event('input'))");
+    assert.equal(await evaluate("document.querySelectorAll('.message:not([hidden])').length"),0);
+    await fill('messageSearch','');await evaluate(el('messageSearch')+".dispatchEvent(new Event('input'))");
+    await click('themeToggle');
+    await evaluate("document.querySelector('.reminder-button').click()");await answer('1');
+    await wait(el('toast')+".textContent==='Rappel enregistré.'");
+    console.log('PASS Account creation, community, channel, message, search and reminder');
+
+    await post('/api/register',{username:'OrbitPeer',password:'Peer-Test-Password-593'});
+    await click('createInvite');await wait(el('actionDialog')+'.open');
+    const code=await evaluate(el('dialogInput')+'.value');await click('dialogAccept');
+    const {serverId}=await post('/api/invites/'+code+'/join',{});
+    const {servers}=await (await fetch(origin+'/api/servers',{headers:{cookie}})).json();
+    const room=servers.find(server=>server.id===serverId).channels.find(channel=>channel.name==='controle');
+    await click('createConversation');await answer('OrbitPeer');await heading('OrbitPeer');
+    const {conversation}=await post('/api/conversations',{usernames:['OrbitTester']});
+    await post('/api/messages',{channelId:room.id,body:'Réservé au salon'});
+    await post('/api/conversations/'+conversation.id+'/messages',{body:'Message du deuxième compte'});
+    await wait(countMessage('Message du deuxième compte')+'===1');
+    assert.equal(await evaluate(countMessage('Réservé au salon')),0);
+    assert.equal(await evaluate(countMessage('Installation vérifiée')),0);
+    await click('createServer');await wait(el('actionDialog')+'.open');await click('dialogCancel');await heading('OrbitPeer');
+    console.log('PASS Invitation, private conversation, realtime room isolation and cancel');
+  }
+  assert.deepEqual(errors,[]);
+}finally{ws.close()}

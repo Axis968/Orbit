@@ -9,7 +9,8 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { DatabaseSync } from 'node:sqlite';
 
-const root=new URL('..',import.meta.url).pathname.replace(/^\//,'').replaceAll('/','\\');
+import { fileURLToPath } from 'node:url';
+const root=fileURLToPath(new URL('..',import.meta.url));
 const originFor=url=>new URL(url).origin;
 function lanPost(url,host,origin,username){
   const target=new URL(url);
@@ -105,7 +106,7 @@ test('message reminders are delivered once and persist as notifications',async t
 });
 async function stopServer(child){if(child.exitCode!==null)return;child.kill();await Promise.race([once(child,'exit'),new Promise(resolve=>setTimeout(resolve,3000))])}
 async function api(url,path,{method='GET',cookie,body}={}){
-  const response=await fetch(url+path,{method,headers:{...(cookie?{cookie:`orbit_session=${cookie}`} :{}),...(method==='POST'?{origin:originFor(url),'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response=await fetch(url+path,{method,headers:{...(cookie?{cookie:`orbit_session=${cookie}`} :{}),...(body?{origin:originFor(url),'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   return {response,data:await response.json(),cookie:response.headers.get('set-cookie')?.match(/orbit_session=([^;]+)/)?.[1]};
 }
 function wsConnect(url,cookie){return new Promise((resolve,reject)=>{const ws=new WebSocket(url.replace('http:','ws:')+'/socket',{origin:originFor(url),headers:{cookie:`orbit_session=${cookie}`}});const timeout=setTimeout(()=>reject(new Error('WebSocket handshake timed out')),5000);ws.once('open',()=>{clearTimeout(timeout);resolve(ws)});ws.once('error',error=>{clearTimeout(timeout);reject(error)})})}
@@ -140,7 +141,10 @@ test('community membership, channel permissions, realtime messages, and persiste
   socket.send(JSON.stringify({type:'subscribe',conversationId:dmId}));let dmSubscribed=false;while(!dmSubscribed){const [raw]=await once(socket,'message');dmSubscribed=JSON.parse(raw).type==='subscribed'}
   const dmPush=once(socket,'message');const dmPost=await api(running.url,`/api/conversations/${dmId}/messages`,{method:'POST',cookie:b.cookie,body:{body:'En privé'}});assert.equal(dmPost.response.status,201);const dmEvent=JSON.parse((await dmPush)[0]);assert.equal(dmEvent.message.conversationId,dmId);assert.equal(dmEvent.message.body,'En privé');
   const group=await api(running.url,'/api/conversations',{method:'POST',cookie:ownerCookie,body:{usernames:['MemberTest','OtherTest'],name:'Groupe de test'}});assert.equal(group.response.status,201);assert.equal(group.data.conversation.kind,'group');
-  socket.close();await stopServer(running.child);running=null;
+  const closed=once(socket,'close',{signal:AbortSignal.timeout(5000)});
+  assert.equal((await api(running.url,'/api/logout',{method:'POST',cookie:ownerCookie,body:{}})).response.status,200);
+  assert.equal((await closed)[0],4001);
+  await stopServer(running.child);running=null;
   const restarted=await startServer(dataDir);running=restarted;
   const login=await api(restarted.url,'/api/login',{method:'POST',body:{username:'OwnerTest',password:'OrbitPassword2026!'}});assert.equal(login.response.status,200);
   const persisted=await api(restarted.url,`/api/messages?channelId=${channel.id}`,{cookie:login.cookie});assert.equal(persisted.response.status,200);assert.equal(persisted.data.messages.at(-1).body,'Message temps réel');

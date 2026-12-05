@@ -20,6 +20,8 @@ Le setup `.exe` est généré dans `release`. L’installateur cible une install
 - Invitations limitées à 7 jours et 10 utilisations, avec adhésion vérifiée.
 - Historique des 100 derniers messages de chaque salon et diffusion des nouveaux messages via WebSocket authentifié.
 - Conversations privées et groupes avec participants vérifiés, historique et diffusion WebSocket.
+- Rôles personnalisés, attribution aux membres et restrictions de lecture et d’écriture par salon.
+- Rappels sur les messages et notifications persistantes consultables depuis l’en-tête du chat.
 - Liste des membres et interface réorganisée pour les petits écrans.
 - Données conservées dans `%APPDATA%\Orbit` dans l’application installée.
 
@@ -35,7 +37,7 @@ Le HTTP local n’est pas chiffré : les personnes capables d’observer ce rés
 
 Cette version est un socle local, pas encore l’ensemble du produit demandé. En mode normal, les comptes restent sur un seul PC. Le mode hôte LAN partage ces comptes entre les appareils du même réseau, mais ne synchronise rien entre réseaux. Un code d’invitation ne permet de joindre qu’une communauté hébergée par le même service Orbit.
 
-Les appels vocaux/vidéo, le partage d’écran, les véritables posts et réponses de forum/threads, les rôles personnalisés, la modération, les bots, les notifications, la recherche, les pièces jointes et les événements ne sont pas encore implémentés. Le type « forum » est enregistré, mais les messages de ce type utilisent encore le flux de messages courant.
+Les appels vocaux/vidéo, le partage d’écran, les véritables posts et réponses de forum/threads, la modération avancée, les bots, la recherche sur tout l’historique, les pièces jointes et les événements ne sont pas encore implémentés. Le type « forum » est enregistré, mais les messages de ce type utilisent encore le flux de messages courant.
 
 Avant une mise en ligne, il faudra ajouter l’hébergement HTTPS/WSS, la sauvegarde et restauration de base, la récupération de compte et les protections d’exploitation adaptées. WebRTC à plusieurs participants demandera aussi une infrastructure de relais TURN.
 

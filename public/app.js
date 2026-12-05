@@ -5,17 +5,39 @@ const colors=['#d98176','#5a9cd0','#59aa89','#b370c3','#d29a4f','#6582d5'];
 const searchInput=$('messageSearch');
 function applyMessageSearch(){
   const query=searchInput.value.trim().toLocaleLowerCase('fr');let matches=0;
-  for(const node of $('messages').querySelectorAll('.message')){const found=!query||node.textContent.toLocaleLowerCase('fr').includes(query);node.hidden=!found;if(found)matches++}
-  $('status').textContent=query?`${matches} résultat${matches===1?'':'s'} parmi les 100 derniers messages chargés.`:'';
+  for(const node of $('messages').querySelectorAll('.message')){const found=!query||node.dataset.search.includes(query);node.hidden=!found;if(found)matches++}
+  $('searchStatus').hidden=!query;$('searchStatus').textContent=query?`${matches} résultat${matches===1?'':'s'} dans les messages chargés.`:'';
 }
 searchInput.addEventListener('input',applyMessageSearch);
 document.addEventListener('keydown',event=>{
+  if(!activeUser||$('actionDialog').open)return;
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();searchInput.focus();searchInput.select()}
   if(event.key==='Escape'&&document.activeElement===searchInput){searchInput.value='';applyMessageSearch();searchInput.blur()}
 });
-const savedTheme=localStorage.getItem('orbit-theme');if(savedTheme==='light')document.documentElement.dataset.theme='light';
+const savedTheme=document.cookie.split('; ').find(item=>item.startsWith('orbit_theme='))?.slice('orbit_theme='.length)||localStorage.getItem('orbit-theme');if(savedTheme==='light')document.documentElement.dataset.theme='light';
 function updateThemeButton(){const light=document.documentElement.dataset.theme==='light';$('themeToggle').textContent=light?'☾':'☼';$('themeToggle').title=light?'Activer le thème sombre':'Activer le thème clair';$('themeToggle').setAttribute('aria-label',$('themeToggle').title)}
-updateThemeButton();$('themeToggle').addEventListener('click',()=>{const light=document.documentElement.dataset.theme!=='light';if(light)document.documentElement.dataset.theme='light';else delete document.documentElement.dataset.theme;localStorage.setItem('orbit-theme',light?'light':'dark');updateThemeButton()});
+updateThemeButton();$('themeToggle').addEventListener('click',()=>{const light=document.documentElement.dataset.theme!=='light';if(light)document.documentElement.dataset.theme='light';else delete document.documentElement.dataset.theme;document.cookie=`orbit_theme=${light?'light':'dark'}; Path=/; Max-Age=31536000; SameSite=Strict`;localStorage.setItem('orbit-theme',light?'light':'dark');updateThemeButton()});
+function actionDialog(title, {value='', mode='text', accept='Valider', cancel='Annuler'}={}) {
+  const dialog=$('actionDialog'), input=$('dialogInput');
+  if(dialog.open)return Promise.resolve(null);
+  $('dialogTitle').textContent=title;
+  $('dialogAccept').value='accept';
+  $('dialogAccept').textContent=accept;
+  $('dialogCancel').textContent=cancel;
+  $('dialogCancel').hidden=mode==='notice';
+  input.hidden=mode!=='text'&&mode!=='copy';
+  input.readOnly=mode==='copy';
+  input.value=value;
+  dialog.returnValue='';
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='accept'?input.value:null),{once:true});
+    $('dialogCancel').onclick=()=>dialog.close('cancel');
+    dialog.showModal();
+    if(input.hidden)$('dialogAccept').focus();
+    else {input.focus();input.select()}
+  });
+}
+function ask(title,value=''){return actionDialog(title,{value})}
 function showAuthError(message=''){$('authError').textContent=message}
 function setAuthMode(create){
   registering=create;$('authTitle').textContent=create?'Bienvenue à toi.':'Content de te revoir.';$('authIntro').textContent=create?'Choisis un nom et un mot de passe solide.':'Connecte-toi pour retrouver ta communauté.';
@@ -37,12 +59,14 @@ async function enterApp(user){
   activeUser=user;$('currentName').textContent=user.username;$('profileAvatar').textContent=user.username.slice(0,1).toUpperCase();auth.classList.add('hidden');app.classList.remove('hidden');
   try{await loadServers();await loadConversations();await refreshNotificationCount()}catch(error){showToast(error.message)}connectSocket();
 }
-async function exitApp(){
+async function exitApp(expired=false){
+  if(!expired){try{await request('/api/logout',{})}catch(error){showToast(error.message);return}}
+  server=channel=activeConversation=subscribedRoom=null;servers=[];conversations=[];searchInput.value='';$('messageText').value='';$('memberList').replaceChildren();$('memberNote').textContent='';applyMessageSearch();if($('actionDialog').open)$('actionDialog').close();
   activeUser=null;clearTimeout(reconnectTimer);reconnectTimer=null;if(socket){socket.onclose=null;socket.close();socket=null}
   app.classList.add('hidden');auth.classList.remove('hidden');$('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
-  try{await request('/api/logout',{})}catch{}
+  setAuthMode(false);
 }
-$('logout').addEventListener('click',exitApp);
+$('logout').addEventListener('click',()=>exitApp());
 async function loadServers(){
   const result=await request('/api/servers');servers=result.servers;renderServers();
   if(!servers.length){$('serverName').textContent='Aucune communauté';return}
@@ -54,7 +78,7 @@ function renderServers(){
 }
 function selectServer(item){
   server=item;channel=null;activeConversation=null;$('serverName').textContent=item.name;$('welcomeTitle').textContent=`Bienvenue dans ${item.name}`;renderServers();renderConversations();renderChannels();loadMembers();
-  const initial=item.channels[0];if(initial)selectChannel(initial);else{$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
+  const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
 }
 function renderChannels(){
   const list=$('channelList');list.replaceChildren();
@@ -68,93 +92,109 @@ function renderConversations(){
   for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
 function selectConversation(item){
-  const previous=activeConversation;activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
-  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('status').textContent='Chargement des messages…';
-  if(socket?.readyState===WebSocket.OPEN){if(previous)socket.send(JSON.stringify({type:'unsubscribe',conversationId:previous.id}));socket.send(JSON.stringify({type:'subscribe',conversationId:item.id}))}
+  activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
+  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
+  syncSubscription();
   loadConversationMessages();
 }
 function selectChannel(item){
-  const previous=channel,previousConversation=activeConversation;activeConversation=null;channel=item;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='forum'?'≡':'#';$('channelName').textContent=item.name;$('channelTopic').textContent=item.topic|| (item.kind==='forum'?'Forum de la communauté':'Salon de discussion Orbit');$('messageText').placeholder=`Écrire dans #${item.name}`;
+  activeConversation=null;channel=item;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='forum'?'≡':'#';$('channelName').textContent=item.name;$('channelTopic').textContent=item.topic|| (item.kind==='forum'?'Forum de la communauté':'Salon de discussion Orbit');$('messageText').placeholder=`Écrire dans #${item.name}`;
   document.querySelector('.sidebar').classList.remove('open');
-  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('status').textContent='Chargement des messages…';
-  if(socket?.readyState===WebSocket.OPEN){if(previous)socket.send(JSON.stringify({type:'unsubscribe',channelId:previous.id}));if(previousConversation)socket.send(JSON.stringify({type:'unsubscribe',conversationId:previousConversation.id}));socket.send(JSON.stringify({type:'subscribe',channelId:item.id}))}
+  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
+  syncSubscription();
   loadMessages();
+}
+let subscribedRoom=null;
+function currentRoom(){return channel?{channelId:channel.id}:activeConversation?{conversationId:activeConversation.id}:null}
+function isSelected(message){return Boolean(message&&((channel&&channel.id===message.channelId)||(activeConversation&&activeConversation.id===message.conversationId)))}
+function syncSubscription(){
+  if(socket?.readyState!==WebSocket.OPEN)return;
+  if(subscribedRoom)socket.send(JSON.stringify({type:'unsubscribe',...subscribedRoom}));
+  subscribedRoom=currentRoom();
+  if(subscribedRoom)socket.send(JSON.stringify({type:'subscribe',...subscribedRoom}));
 }
 function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
-  connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;if(channel)connection.send(JSON.stringify({type:'subscribe',channelId:channel.id}));if(activeConversation)connection.send(JSON.stringify({type:'subscribe',conversationId:activeConversation.id}));if(channel)loadMessages(true);if(activeConversation)loadConversationMessages(true)});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type==='message'&&(data.message?.channelId===channel?.id||data.message?.conversationId===activeConversation?.id))addMessage(data.message);if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
-  connection.addEventListener('close',()=>{if(socket!==connection)return;socket=null;$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
+  connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();if(channel)loadMessages(true);if(activeConversation)loadConversationMessages(true)});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('close',event=>{if(socket!==connection)return;socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }
-function addMessage(message){
+const shortTime=new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
+const exactTime=new Intl.DateTimeFormat('fr-FR',{dateStyle:'full',timeStyle:'medium'});
+function addMessage(message,batch=false){
   if(seenIds.has(message.id))return;seenIds.add(message.id);
-  const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100,row=document.createElement('article');row.className='message';
+  const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100,row=document.createElement('article');row.className='message';row.dataset.search=(message.username+' '+message.body).toLocaleLowerCase('fr');row.dataset.time=String(message.createdAt);
   const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=message.username.slice(0,1).toUpperCase();avatar.style.background=`linear-gradient(135deg,${colors[message.username.charCodeAt(0)%colors.length]},#8067cc)`;
   const content=document.createElement('div');content.className='message-body';const byline=document.createElement('div');byline.className='byline';const name=document.createElement('b');name.textContent=message.username;
-  const date=new Date(message.createdAt),time=document.createElement('time');time.textContent=new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'}).format(date);time.title=new Intl.DateTimeFormat('fr-FR',{dateStyle:'full',timeStyle:'medium'}).format(date);byline.append(name,time);
-  const text=document.createElement('p');text.textContent=message.body;content.append(byline,text);const actions=document.createElement('div');actions.className='message-actions';const copyId=document.createElement('button');copyId.type='button';copyId.title='Copier l’identifiant du message';copyId.setAttribute('aria-label','Copier l’identifiant du message');copyId.textContent='ID';copyId.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(message.id);showToast('Identifiant copié.')}catch{showToast('Copie impossible dans ce contexte.')}});const reminder=document.createElement('button');reminder.type='button';reminder.className='reminder-button';reminder.title='Créer un rappel';reminder.setAttribute('aria-label','Créer un rappel pour ce message');reminder.textContent='⏰';reminder.addEventListener('click',async()=>{const minutes=Number(prompt('Dans combien de minutes rappeler ce message ? (1 à 43 200)'));if(!Number.isInteger(minutes)||minutes<1||minutes>43200)return;try{await request('/api/reminders',{messageId:message.id,remindAt:Date.now()+minutes*60_000});showToast('Rappel enregistré.')}catch(error){showToast(error.message)}});actions.append(copyId,reminder);row.append(avatar,content,actions);box.append(row);applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight;
+  const date=new Date(message.createdAt),time=document.createElement('time');time.textContent=shortTime.format(date);time.title=exactTime.format(date);byline.append(name,time);
+  const text=document.createElement('p');text.textContent=message.body;content.append(byline,text);const actions=document.createElement('div');actions.className='message-actions';const copyId=document.createElement('button');copyId.type='button';copyId.title='Copier l’identifiant du message';copyId.setAttribute('aria-label','Copier l’identifiant du message');copyId.textContent='ID';copyId.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(message.id);showToast('Identifiant copié.')}catch{showToast('Copie impossible dans ce contexte.')}});const reminder=document.createElement('button');reminder.type='button';reminder.className='reminder-button';reminder.title='Créer un rappel';reminder.setAttribute('aria-label','Créer un rappel pour ce message');reminder.textContent='⏰';reminder.addEventListener('click',async()=>{const minutes=Number(await ask('Dans combien de minutes rappeler ce message ? (1 à 43 200)'));if(!Number.isInteger(minutes)||minutes<1||minutes>43200)return;try{await request('/api/reminders',{messageId:message.id,remindAt:Date.now()+minutes*60_000});showToast('Rappel enregistré.')}catch(error){showToast(error.message)}});actions.append(copyId,reminder);row.append(avatar,content,actions);const last=box.lastElementChild;
+  if(last?.classList.contains('message')&&Number(last.dataset.time)>message.createdAt){
+    const next=[...box.querySelectorAll('.message')].find(item=>Number(item.dataset.time)>message.createdAt);
+    box.insertBefore(row,next);
+  }else box.append(row);
+  if(!batch){$('status').textContent='';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
 }
 async function loadMessages(quiet=false){
   if(!activeUser||!channel)return;
   const requestedChannel=channel.id;
   try{const result=await request(`/api/messages?channelId=${encodeURIComponent(requestedChannel)}`);if(!activeUser||channel?.id!==requestedChannel)return;
-    const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;box.querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();result.messages.forEach(addMessage);
-    $('status').textContent=result.messages.length?'':'Pas encore de messages. Lance la conversation !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight;
-  }catch(error){if(error.message.includes('Sign in')){exitApp();return}if(!quiet)$('status').textContent=error.message}
+    const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));
+    $('status').textContent=seenIds.size?'':'Pas encore de messages. Lance la conversation !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight;
+  }catch(error){if(error.message.includes('Sign in')){exitApp(true);return}if(!quiet)$('status').textContent=error.message}
 }
 async function loadConversationMessages(quiet=false){
   if(!activeUser||!activeConversation)return;const requestedId=activeConversation.id;
-  try{const result=await request(`/api/conversations/${encodeURIComponent(requestedId)}/messages`);if(!activeUser||activeConversation?.id!==requestedId)return;const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;box.querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();result.messages.forEach(addMessage);$('status').textContent=result.messages.length?'':'Pas encore de messages. Dis bonjour !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
-  catch(error){if(error.message.includes('Sign in')){exitApp();return}if(!quiet)$('status').textContent=error.message}
+  try{const result=await request(`/api/conversations/${encodeURIComponent(requestedId)}/messages`);if(!activeUser||activeConversation?.id!==requestedId)return;const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));$('status').textContent=seenIds.size?'':'Pas encore de messages. Dis bonjour !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
+  catch(error){if(error.message.includes('Sign in')){exitApp(true);return}if(!quiet)$('status').textContent=error.message}
 }
 $('messageForm').addEventListener('submit',async event=>{
   event.preventDefault();const input=$('messageText'),message=input.value.trim();if(!message||(!channel&&!activeConversation))return;const send=$('messageForm').querySelector('.send');send.disabled=true;
-  try{if(activeConversation)await request(`/api/conversations/${encodeURIComponent(activeConversation.id)}/messages`,{body:message});else await request('/api/messages',{channelId:channel.id,body:message});input.value='';input.focus()}
+  try{const result=activeConversation?await request(`/api/conversations/${encodeURIComponent(activeConversation.id)}/messages`,{body:message}):await request('/api/messages',{channelId:channel.id,body:message});if(isSelected(result.message)){addMessage(result.message);if(input.value.trim()===message)input.value='';input.focus()}}
   catch(error){showToast(error.message)}finally{send.disabled=false}
 });
 async function loadMembers(){
   const list=$('memberList');list.replaceChildren();if(!server)return;
-  try{const {members}=await request(`/api/servers/${encodeURIComponent(server.id)}/members`);for(const member of members){const row=document.createElement('div');row.className='member';const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=member.username.slice(0,1).toUpperCase();avatar.style.background=`linear-gradient(135deg,${colors[member.username.charCodeAt(0)%colors.length]},#8067cc)`;const info=document.createElement('div'),name=document.createElement('b'),role=document.createElement('small');name.textContent=member.username;role.textContent=member.role==='owner'?'Propriétaire':member.role==='admin'?'Admin':'Membre';info.append(name,role);row.append(avatar,info);list.append(row)}$('memberNote').textContent=`${members.length} membre${members.length>1?'s':''}`}
+  const selected=server;try{const {members}=await request(`/api/servers/${encodeURIComponent(selected.id)}/members`);if(server!==selected)return;list.replaceChildren();for(const member of members){const row=document.createElement('div');row.className='member';const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=member.username.slice(0,1).toUpperCase();avatar.style.background=`linear-gradient(135deg,${colors[member.username.charCodeAt(0)%colors.length]},#8067cc)`;const info=document.createElement('div'),name=document.createElement('b'),role=document.createElement('small');name.textContent=member.username;role.textContent=member.role==='owner'?'Propriétaire':member.role==='admin'?'Admin':'Membre';info.append(name,role);row.append(avatar,info);list.append(row)}$('memberNote').textContent=`${members.length} membre${members.length>1?'s':''}`}
   catch(error){$('memberNote').textContent=error.message}
 }
 function showToast(message){const toast=$('toast');toast.textContent=message;toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('show'),2500)}
-$('createServer').addEventListener('click',async()=>{const name=prompt('Nom de la communauté (2 à 48 caractères)');if(name===null)return;try{const {server:created}=await request('/api/servers',{name});servers.push(created);selectServer(created)}catch(error){showToast(error.message)}});
+$('createServer').addEventListener('click',async()=>{const name=await ask('Nom de la communauté (2 à 48 caractères)');if(name===null)return;try{const {server:created}=await request('/api/servers',{name});servers.push(created);selectServer(created)}catch(error){showToast(error.message)}});
 $('mobileNavToggle').addEventListener('click',()=>document.querySelector('.sidebar').classList.toggle('open'));
-$('joinServer').addEventListener('click',async()=>{const code=prompt('Saisis le code d’invitation à 16 caractères');if(code===null)return;try{const {serverId}=await request(`/api/invites/${encodeURIComponent(code.trim())}/join`,{});await loadServers();const joined=servers.find(item=>item.id===serverId);if(joined)selectServer(joined)}catch(error){showToast(error.message)}});
-$('createInvite').addEventListener('click',async()=>{if(!server?.canManage){showToast('Seuls les administrateurs peuvent créer une invitation.');return}try{const {invite}=await request(`/api/servers/${encodeURIComponent(server.id)}/invites`,{});prompt('Code d’invitation valable 7 jours et jusqu’à 10 utilisations. Copie ce code :',invite.code)}catch(error){showToast(error.message)}});
+$('joinServer').addEventListener('click',async()=>{const code=await ask('Saisis le code d’invitation à 16 caractères');if(code===null)return;try{const {serverId}=await request(`/api/invites/${encodeURIComponent(code.trim())}/join`,{});await loadServers();const joined=servers.find(item=>item.id===serverId);if(joined)selectServer(joined)}catch(error){showToast(error.message)}});
+$('createInvite').addEventListener('click',async()=>{if(!server?.canManage){showToast('Seuls les administrateurs peuvent créer une invitation.');return}try{const {invite}=await request(`/api/servers/${encodeURIComponent(server.id)}/invites`,{});await actionDialog('Code d’invitation valable 7 jours et jusqu’à 10 utilisations.',{value:invite.code,mode:'copy',accept:'Fermer'})}catch(error){showToast(error.message)}});
 $('createConversation').addEventListener('click',async()=>{
-  const entered=prompt('Nom(s) d’utilisateur, séparés par des virgules');if(entered===null)return;const usernames=entered.split(',').map(value=>value.trim()).filter(Boolean);if(!usernames.length)return;
-  const name=usernames.length>1?prompt('Nom du groupe (2 à 48 caractères)'):'';if(usernames.length>1&&name===null)return;
+  const entered=await ask('Nom(s) d’utilisateur, séparés par des virgules');if(entered===null)return;const usernames=entered.split(',').map(value=>value.trim()).filter(Boolean);if(!usernames.length)return;
+  const name=usernames.length>1?await ask('Nom du groupe (2 à 48 caractères)'):'';if(usernames.length>1&&name===null)return;
   try{const {conversation}=await request('/api/conversations',{usernames,name});await loadConversations();const selected=conversations.find(item=>item.id===conversation.id);if(selected)selectConversation(selected)}catch(error){showToast(error.message)}
 });
-$('createChannel').addEventListener('click',async()=>{if(!server?.canManage)return;const name=prompt('Nom du salon (lettres, chiffres ou tirets)');if(name===null)return;const kind=confirm('Créer un salon forum ? Annuler crée un salon texte.')?'forum':'text';try{const {channel:created}=await request(`/api/servers/${encodeURIComponent(server.id)}/channels`,{name,kind});server.channels.push(created);renderChannels();selectChannel(created)}catch(error){showToast(error.message)}});
+$('createChannel').addEventListener('click',async()=>{if(!server?.canManage)return;const name=await ask('Nom du salon (lettres, chiffres ou tirets)');if(name===null)return;const type=await ask('Type de salon (texte ou forum)','texte');if(type===null)return;const kind=type.trim().toLowerCase();if(!['texte','forum'].includes(kind)){showToast('Choisis texte ou forum.');return}try{const {channel:created}=await request(`/api/servers/${encodeURIComponent(server.id)}/channels`,{name,kind});server.channels.push(created);renderChannels();selectChannel(created)}catch(error){showToast(error.message)}});
 $('notifications').addEventListener('click',async()=>{
-  try{const {notifications}=await request('/api/notifications');const unread=notifications.filter(item=>!item.readAt);if(!notifications.length)showToast('Aucune notification.');else{const list=unread.slice(0,8).map(item=>`• ${item.body}`).join('\n');alert(list||'Aucune notification non lue.');await request('/api/notifications/read',{});refreshNotificationCount()}}
+  try{const {notifications}=await request('/api/notifications');const unread=notifications.filter(item=>!item.readAt);if(!notifications.length)showToast('Aucune notification.');else{const list=unread.slice(0,8).map(item=>`• ${item.body}`).join('\n');await actionDialog(list||'Aucune notification non lue.',{mode:'notice',accept:'Fermer'});await request('/api/notifications/read',{});refreshNotificationCount()}}
   catch(error){showToast(error.message)}
 });
 async function refreshNotificationCount(){try{const {notifications}=await request('/api/notifications');const count=notifications.filter(item=>!item.readAt).length;$('notifications').textContent=count?`♧ ${count}`:'♧';}catch{}}
 $('manageRoles').addEventListener('click',async()=>{
   if(!server?.canManage)return;
-  const action=prompt('Gestion des rôles : 1 = créer, 2 = attribuer à un membre, 3 = permissions d’un salon');if(!action)return;
+  const action=await ask('Gestion des rôles : 1 = créer, 2 = attribuer à un membre, 3 = permissions d’un salon');if(!action)return;
   try{
     const base=`/api/servers/${encodeURIComponent(server.id)}/roles`;
     if(action==='1'){
-      const name=prompt('Nom du rôle (2 à 32 caractères)');if(name===null)return;
-      const selected=prompt('Permissions à accorder (séparées par des virgules) : view_channel, send_messages, manage_messages, manage_channels, manage_server','view_channel,send_messages');if(selected===null)return;
+      const name=await ask('Nom du rôle (2 à 32 caractères)');if(name===null)return;
+      const selected=await ask('Permissions à accorder (séparées par des virgules) : view_channel, send_messages, manage_messages, manage_channels, manage_server','view_channel,send_messages');if(selected===null)return;
       const permissions={};for(const key of selected.split(',').map(value=>value.trim()).filter(Boolean)){if(!['view_channel','send_messages','manage_messages','manage_channels','manage_server'].includes(key))throw new Error(`Permission inconnue : ${key}`);permissions[key]=true}
       await request(base,{name,permissions});showToast('Rôle créé.');
     }else if(action==='2'||action==='3'){
       const {roles}=await request(base);if(!roles.length){showToast('Crée d’abord un rôle.');return}
-      const listing=roles.map((role,index)=>`${index+1}. ${role.name}`).join('\n');const choice=Number(prompt(`Choisis le rôle :\n${listing}`));const role=roles[choice-1];if(!role)return;
+      const listing=roles.map((role,index)=>`${index+1}. ${role.name}`).join('\n');const choice=Number(await ask(`Choisis le rôle :\n${listing}`));const role=roles[choice-1];if(!role)return;
       if(action==='2'){
-        const username=prompt('Nom exact du membre');if(username===null)return;
+        const username=await ask('Nom exact du membre');if(username===null)return;
         await request(`${base}/${encodeURIComponent(role.id)}/members`,{username});showToast('Rôle attribué.');
       }else{
         if(!server.channels.length)return;
-        const channelListing=server.channels.map((item,index)=>`${index+1}. #${item.name}`).join('\n');const channelChoice=Number(prompt(`Choisis le salon :\n${channelListing}`));const target=server.channels[channelChoice-1];if(!target)return;
-        const raw=prompt('Permissions à définir pour ce rôle dans ce salon, format clé=true/false séparées par des virgules. Exemple : view_channel=false,send_messages=false');if(raw===null)return;
+        const channelListing=server.channels.map((item,index)=>`${index+1}. #${item.name}`).join('\n');const channelChoice=Number(await ask(`Choisis le salon :\n${channelListing}`));const target=server.channels[channelChoice-1];if(!target)return;
+        const raw=await ask('Permissions à définir pour ce rôle dans ce salon, format clé=true/false séparées par des virgules. Exemple : view_channel=false,send_messages=false');if(raw===null)return;
         const permissions={};for(const entry of raw.split(',').map(value=>value.trim()).filter(Boolean)){const [key,value,...extra]=entry.split('=');if(extra.length||!['view_channel','send_messages','manage_messages'].includes(key)||!['true','false'].includes(value))throw new Error(`Valeur invalide : ${entry}`);permissions[key]=value==='true'}
         await request(`/api/channels/${encodeURIComponent(target.id)}/permissions`,{roleId:role.id,permissions},'PUT');showToast('Permissions du salon mises à jour.');
       }
