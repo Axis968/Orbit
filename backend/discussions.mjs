@@ -15,9 +15,13 @@ export function discussions({db,currentUser,json,body,canAccessChannel,hasChanne
       const channel=url.searchParams.get('channelId'),dm=url.searchParams.get('conversationId');
       if(!!channel===!!dm||!(channel?canAccessChannel(user.id,channel):canAccessConversation(user.id,dm)))return json(res,403,{error:'Accès refusé.'});
       const q=url.searchParams.get('q')||'',author=url.searchParams.get('author')||'',pins=url.searchParams.get('pins')==='1';
+      const media=url.searchParams.get('media')||'';
+      if(!['','image','video','audio','any'].includes(media))return json(res,400,{error:'Type de média invalide.'});
       const rows=db.prepare(`SELECT m.id,m.body,u.username,m.created_at AS createdAt FROM messages m JOIN users u ON u.id=m.user_id
       WHERE m.${channel?'channel_id':'conversation_id'}=? AND instr(lower(m.body),lower(?))>0 AND (?='' OR u.username=? COLLATE NOCASE)
-      AND (?=0 OR EXISTS(SELECT 1 FROM pins p WHERE p.message_id=m.id)) ORDER BY m.created_at DESC LIMIT 100`).all(channel||dm,q,author,author,Number(pins));
+      AND (?=0 OR EXISTS(SELECT 1 FROM pins p WHERE p.message_id=m.id))
+      AND (?='' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id AND (?='any' OR a.mime LIKE ?)))
+      ORDER BY m.created_at DESC,m.id DESC LIMIT 100`).all(channel||dm,q,author,author,Number(pins),media,media,media+'/%');
       return json(res,200,{rows});
     }
     const message=db.prepare('SELECT channel_id AS channelId,conversation_id AS conversationId,body FROM messages WHERE id=?').get(id);

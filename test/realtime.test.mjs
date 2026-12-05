@@ -184,6 +184,10 @@ test('community membership, channel permissions, realtime messages, and persiste
   assert.equal((await api(running.url,'/api/discussion?channelId='+outsiderChannel.id+'&q=test&author=OwnerTest&pins=1',{cookie:ownerCookie})).data.rows[0].id,mediaId);
   assert.equal((await fetch(download,{headers:{cookie:'orbit_session='+b.cookie}})).status,404);
   assert.deepEqual(Buffer.from(await (await fetch(download,{headers:{cookie:'orbit_session='+ownerCookie}})).arrayBuffer()),png);
+  const searchMedia=kind=>api(running.url,'/api/discussion?channelId='+outsiderChannel.id+'&media='+kind,{cookie:ownerCookie});
+  assert.ok((await searchMedia('image')).data.rows.some(row=>row.id===mediaId));
+  assert.equal((await searchMedia('audio')).data.rows.length,0);
+  assert.equal((await searchMedia('unknown')).response.status,400);
   const draft='/api/draft?channelId='+outsiderChannel.id;
   assert.equal((await api(running.url,draft,{method:'PUT',cookie:ownerCookie,body:{body:'privé'}})).response.status,200);
   assert.equal((await api(running.url,draft,{cookie:b.cookie})).response.status,403);

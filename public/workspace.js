@@ -82,9 +82,12 @@
     const room=currentRoom();if(!room)return;open('Rechercher dans la conversation');
     const form=element('form'),query=element('input'),author=element('input'),pins=element('input'),label=element('label','Messages épinglés '),list=element('div');
     pins.type='checkbox';label.append(pins);query.placeholder='Texte du message';author.placeholder='Pseudonyme exact';for(const input of [query,author])input.setAttribute('aria-label',input.placeholder);
-    form.append(query,author,label,element('button','Rechercher'));content.append(form,list);
+    const media=element('select');media.setAttribute('aria-label','Type de pièce jointe');
+    for(const [key,name] of [['','Tous les messages'],['any','Avec pièce jointe'],['image','Images et GIF'],['video','Vidéos'],['audio','Messages vocaux']])media.add(new Option(name,key));
+    form.className='history-filters';
+    form.append(query,author,media,label,element('button','Rechercher'));content.append(form,list);
     let version=0;form.onsubmit=async e=>{e.preventDefault();const current=++version;
-      try{const data=await request('/api/discussion?'+new URLSearchParams({...room,q:query.value,author:author.value,pins:pins.checked?'1':'0'}));
+      try{const data=await request('/api/discussion?'+new URLSearchParams({...room,q:query.value,author:author.value,media:media.value,pins:pins.checked?'1':'0'}));
         if(!list.isConnected||current!==version)return;list.replaceChildren(...data.rows.map(row=>button(row.username+' · '+row.body,()=>window.openDiscussion(row.id))));
         feedback(data.rows.length?data.rows.length+' résultat(s), maximum 100.':'Aucun résultat.');
       }catch(error){feedback(error.message)}
