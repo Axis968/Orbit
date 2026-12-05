@@ -81,6 +81,7 @@ try {
     await click('logout');
     await wait("!document.getElementById('auth').classList.contains('hidden')");
   }else{
+    assert.equal(await evaluate("performance.getEntriesByName(location.origin+'/markdown-it.js').length"),0);
     await click('authSwitch');
     await fill('username','OrbitTester');await fill('password','Orbit-Test-Password-984');
     await click('authSubmit');
@@ -90,6 +91,7 @@ try {
     await click('createChannel');await fill('channelNameInput','controle');await fill('channelCategory','Atelier');await click('saveChannel');await heading('controle');await wait("Array.from(document.querySelectorAll('h3')).some(h=>h.textContent==='Atelier')");
     await fill('messageText','Installation vérifiée');await evaluate(el('messageForm')+'.requestSubmit()');
     await wait(countMessage('Installation vérifiée')+'===1');
+    await wait("performance.getEntriesByName(location.origin+'/markdown-it.js').length===1");
     await fill('messageText','Brouillon de test');await evaluate(el('messageForm')+'.requestSubmit()');
     await wait(countMessage('Brouillon de test')+'===1');
     const action=(value,label)=>evaluate("Array.from(document.querySelectorAll('.message')).find(n=>n.querySelector('p')?.textContent==="+JSON.stringify(value)+").querySelectorAll('button') && Array.from(Array.from(document.querySelectorAll('.message')).find(n=>n.querySelector('p')?.textContent==="+JSON.stringify(value)+").querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(label)+").click()");

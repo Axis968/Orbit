@@ -243,11 +243,11 @@ function addMessage(message,batch=false){
   }
   const text=document.createElement(message.attachmentType?'p':'div');
   if(message.attachmentType)text.textContent=message.body;
-  else {text.className='markdown';text.innerHTML=window.orbitMarkdown.render(message.body)}
+  else {text.className='markdown';window.renderOrbitText(text,message.body)}
   messageUpdates.set(row,value=>{
     message.body=value;row.dataset.search=(message.username+' '+value).toLocaleLowerCase('fr');
     if(message.attachmentType){text.textContent=value;const img=content.querySelector('img');if(img)img.alt=value}
-    else text.innerHTML=window.orbitMarkdown.render(value);
+    else window.renderOrbitText(text,value);
   });
   content.append(byline,text);const actions=document.createElement('div');actions.className='message-actions';const copyId=document.createElement('button');copyId.type='button';copyId.title='Copier l’identifiant du message';copyId.setAttribute('aria-label','Copier l’identifiant du message');copyId.textContent='ID';copyId.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(message.id);showToast('Identifiant copié.')}catch{showToast('Copie impossible dans ce contexte.')}});const reminder=document.createElement('button');reminder.type='button';reminder.className='reminder-button';reminder.title='Créer un rappel';reminder.setAttribute('aria-label','Créer un rappel pour ce message');reminder.textContent='⏰';reminder.addEventListener('click',async()=>{const minutes=Number(await ask('Dans combien de minutes rappeler ce message ? (1 à 43 200)'));if(!Number.isInteger(minutes)||minutes<1||minutes>43200)return;try{await request('/api/reminders',{messageId:message.id,remindAt:Date.now()+minutes*60_000});showToast('Rappel enregistré.')}catch(error){showToast(error.message)}});const detail=document.createElement('button');detail.type='button';detail.textContent='Fil';detail.onclick=()=>openDiscussion(message.id);actions.append(detail,copyId,reminder);
   if(activeUser.username===message.username){

@@ -64,13 +64,13 @@
       const current=++revision;
       try{
         const data=await request(url);if(!panel.isConnected||current!==revision)return;
-        const original=element('blockquote');original.className='markdown';original.innerHTML=window.orbitMarkdown.render(data.message);panel.replaceChildren(original);
+        const original=element('blockquote');original.className='markdown';window.renderOrbitText(original,data.message);panel.replaceChildren(original);
         for(const emoji of ['👍','❤️','🎉','👀','✅']){
           const info=data.reactions.find(item=>item.emoji===emoji),item=button(emoji+' '+(info?.total||0),async()=>{await request(url,{action:'react',emoji,enabled:!info?.mine});await refresh()});
           item.setAttribute('aria-pressed',String(!!info?.mine));panel.append(item);
         }
         if(data.manage)panel.append(button(data.pinned?'Désépingler':'Épingler',async()=>{await request(url,{action:'pin',enabled:!data.pinned});await refresh()}));
-        for(const reply of data.replies){const row=element('article'),body=element('div');body.className='markdown';body.innerHTML=window.orbitMarkdown.render(reply.body);row.append(element('strong',reply.username),body);panel.append(row)}
+        for(const reply of data.replies){const row=element('article'),body=element('div');body.className='markdown';window.renderOrbitText(body,reply.body);row.append(element('strong',reply.username),body);panel.append(row)}
       }catch(e){if(panel.isConnected)feedback(e.message)}
     }
     panel.onrefresh=refresh;
