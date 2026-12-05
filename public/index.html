@@ -10,7 +10,7 @@
     <form id="authForm">
       <label for="username">Nom d’utilisateur</label><input id="username" name="username" minlength="3" maxlength="20" autocomplete="username" required placeholder="ex : Henri_42">
       <label for="password">Mot de passe</label><input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required placeholder="12 caractères minimum">
-      <div id="authError" class="error" role="alert"></div><button id="authSubmit" class="primary" type="submit">Se connecter <span>→</span></button>
+      <details id="factorLogin"><summary>Double authentification</summary><label for="factorCode">Code temporaire ou de récupération</label><input id="factorCode" autocomplete="one-time-code" maxlength="24"></details><div id="authError" class="error" role="alert"></div><button id="authSubmit" class="primary" type="submit">Se connecter <span>→</span></button>
     </form>
     <p class="switch" id="authSwitch">Nouveau ici ? <button type="button">Créer un compte</button></p>
     <p class="privacy">Tes messages et ton compte sont stockés sur le serveur de cette application.</p>

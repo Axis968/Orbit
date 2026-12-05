@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9]);
   migrated.close();
 });
 

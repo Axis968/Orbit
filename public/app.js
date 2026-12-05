@@ -40,7 +40,7 @@ function actionDialog(title, {value='', mode='text', accept='Valider', cancel='A
 function ask(title,value=''){return actionDialog(title,{value})}
 function showAuthError(message=''){$('authError').textContent=message}
 function setAuthMode(create){
-  registering=create;$('authTitle').textContent=create?'Bienvenue à toi.':'Content de te revoir.';$('authIntro').textContent=create?'Choisis un nom et un mot de passe solide.':'Connecte-toi pour retrouver ta communauté.';
+  registering=create;$('factorLogin').hidden=create;$('factorCode').value='';$('authTitle').textContent=create?'Bienvenue à toi.':'Content de te revoir.';$('authIntro').textContent=create?'Choisis un nom et un mot de passe solide.':'Connecte-toi pour retrouver ta communauté.';
   $('authSubmit').innerHTML=create?'Créer mon compte <span>→</span>':'Se connecter <span>→</span>';$('authSwitch').innerHTML=create?'Déjà inscrit ? <button type="button">Se connecter</button>':'Nouveau ici ? <button type="button">Créer un compte</button>';
   $('password').autocomplete=create?'new-password':'current-password';$('password').minLength=create?12:1;showAuthError('');
 }
@@ -52,7 +52,7 @@ async function request(path,data,method){
 }
 authForm.addEventListener('submit',async event=>{
   event.preventDefault();showAuthError('');const button=$('authSubmit');button.disabled=true;
-  try{const result=await request(registering?'/api/register':'/api/login',{username:$('username').value.trim(),password:$('password').value});$('password').value='';await enterApp(result.user)}
+  try{const result=await request(registering?'/api/register':'/api/login',{username:$('username').value.trim(),password:$('password').value,code:$('factorCode').value});$('password').value='';$('factorCode').value='';await enterApp(result.user)}
   catch(error){showAuthError(error.message)}finally{button.disabled=false}
 });
 async function enterApp(user){

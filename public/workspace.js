@@ -18,7 +18,7 @@
     content.onkeydown=e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...list.children],index=buttons.indexOf(document.activeElement);buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus()};
     draw();input.focus();
   }
-  dialog.addEventListener('close',()=>{content.onkeydown=null});
+  dialog.addEventListener('close',()=>{content.onkeydown=null;content.replaceChildren()});
   document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&activeUser&&!document.querySelector('dialog[open]')){e.preventDefault();commands()}});
   by('openCommands').onclick=commands;
   by('openNotes').onclick=async()=>{
@@ -91,6 +91,25 @@
     if(!data.contacts.length)list.append(element('p','Aucun contact pour le moment.'));
   }
   by('openContacts').onclick=()=>contacts().catch(e=>feedback(e.message));
+  async function factors(){
+    open('Double authentification');const section=element('div');content.append(section);
+    const {enabled}=await request('/api/factor');if(!section.isConnected)return;
+    const password=element('input'),code=element('input');
+    password.type='password';password.autocomplete='current-password';password.placeholder='Mot de passe actuel';
+    code.placeholder='Code de vérification';code.autocomplete='one-time-code';for(const field of [password,code])field.setAttribute('aria-label',field.placeholder);
+    section.append(password);
+    if(enabled){
+      section.append(code,button('Désactiver',async()=>{await request('/api/factor',{action:'disable',password:password.value,code:code.value});await factors()}));
+    }else{
+      const start=button('Configurer',async()=>{
+        const {secret}=await request('/api/factor',{action:'start',password:password.value});
+        section.replaceChildren(element('p','Ajoute cette clé dans ton application d’authentification, puis saisis son code à six chiffres.'),element('code',secret),password,code,button('Activer',async()=>{
+          const {codes}=await request('/api/factor',{action:'confirm',password:password.value,code:code.value});
+          section.replaceChildren(element('p','Conserve ces codes de récupération dans un endroit privé. Chaque code fonctionne une fois.'),element('pre',codes.join('\n')));
+        }));
+      });section.append(start);
+    }
+  }
   async function sessions(){
     open('Sessions du compte');
     const list=element('div');content.append(list);
@@ -120,6 +139,6 @@
     const color=element('input'),label=element('label','Couleur d’accent');color.type='color';color.value=cookie('orbit_accent')||'#9282ff';color.oninput=()=>{accent(color.value);preference('orbit_accent',color.value)};label.append(color);
     const width=element('input'),sizing=element('label','Largeur de navigation');width.type='range';width.min=190;width.max=350;width.value=cookie('orbit_nav')||240;
     width.oninput=()=>{setWidth(width.value);preference('orbit_nav',width.value)};sizing.append(width);
-    content.append(choices,label,sizing,button('Sessions du compte',sessions),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
+    content.append(choices,label,sizing,button('Sessions du compte',sessions),button('Double authentification',factors),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
   };
 })();

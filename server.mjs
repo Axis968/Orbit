@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
+import {factorMigration,factorRoutes,verifyLoginFactor} from './backend/factors.mjs';
 import {discussionMigration,discussions} from './backend/discussions.mjs';
 import {contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
 import {draftMigration,draftRoutes} from './backend/drafts.mjs';
@@ -156,7 +157,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -310,6 +311,11 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
+const handleFactors=factorRoutes({db,currentUser,json,body,limited,revokeOthers(req,userId){
+  const keep=hashToken(cookies(req).orbit_session);
+  db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(userId,keep);
+  closeSessions(ws=>ws.user.id===userId&&ws.sessionHash!==keep);
+}});
 const handleDiscussion=discussions({db,currentUser,json,body,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleContacts=contactRoutes({db,currentUser,json,body,limited});
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
@@ -322,6 +328,7 @@ async function api(req, res, url) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/factor')return handleFactors(req,res);
   if(path==='/api/discussion')return handleDiscussion(req,res,url);
   if(path==='/api/contacts')return handleContacts(req,res);
   if(path==='/api/draft')return handleDraft(req,res,url);
@@ -354,6 +361,7 @@ async function api(req, res, url) {
     const actual = await passwordDigest(password.slice(0,128), salt);
     const valid = user && password.length <= 128 && timingSafeEqual(actual, user.password_hash);
     if (!valid) return json(res,401,{error:'Username or password is incorrect.'});
+    if(!verifyLoginFactor(db,user.id,data.code))return json(res,401,{error:'Code temporaire ou code de récupération requis.'});
     ensureDefaultCommunity(user.id);
     const previous=cookies(req).orbit_session;
     if(previous){
