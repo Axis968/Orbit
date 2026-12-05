@@ -111,6 +111,7 @@ try {
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
     await click('openAppearance');
+    await evaluate("Array.from(document.querySelectorAll('.settings-nav button')).find(b=>b.textContent==='Compte').click()");
     await evaluate("Array.from(document.querySelectorAll('#workspaceContent button')).find(b=>b.textContent==='Mon profil').click()");
     await wait("!!document.querySelector('.orbit-card textarea')");
     await evaluate("document.querySelector('.orbit-card textarea').value='Profil validé';document.querySelector('.orbit-card button').click()");

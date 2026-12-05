@@ -3,7 +3,7 @@
   const feedback=message=>{by('workspaceFeedback').textContent=message};
   function element(tag,text){const item=document.createElement(tag);if(text)item.textContent=text;return item}
   function button(label,action){const item=element('button',label);item.type='button';item.onclick=async()=>{try{await action()}catch(error){feedback(error.message)}};return item}
-  function open(title){content.replaceChildren();feedback('');by('workspaceTitle').textContent=title;if(!dialog.open)dialog.showModal()}
+  function open(title){content.onkeydown=null;content.replaceChildren();feedback('');by('workspaceTitle').textContent=title;if(!dialog.open)dialog.showModal()}
   by('closeWorkspace').onclick=()=>dialog.close();
   window.openCreateChannel=community=>{
     open('Créer un salon');
@@ -212,17 +212,29 @@
     const value=Number(raw);
     if(Number.isFinite(value)&&value>=190&&value<=350)document.documentElement.style.setProperty('--nav-width',value+'px');
   }
-  setWidth(cookie('orbit_nav'));
+  setWidth(cookie('orbit_nav'));document.body.classList.toggle('orbit-focus',cookie('orbit_focus')==='1');
   function accent(color){if(/^#[0-9a-f]{6}$/i.test(color))document.documentElement.style.setProperty('--accent',color)}
   accent(cookie('orbit_accent'));document.documentElement.classList.toggle('amoled',cookie('orbit_black')==='1');
   by('openAppearance').onclick=()=>{
-    open('Apparence');const choices=element('div');choices.className='theme-choices';
+    open('Réglages');const choices=element('div');choices.className='theme-choices';
     for(const [label,key] of [['Sombre','dark'],['Clair','light'],['AMOLED','black']])choices.append(button(label,()=>{
       document.documentElement.dataset.theme=key==='light'?'light':'dark';document.documentElement.classList.toggle('amoled',key==='black');preference('orbit_black',key==='black'?'1':'0');preference('orbit_theme',key==='light'?'light':'dark');updateThemeButton();feedback('Thème appliqué.');
     }));
     const color=element('input'),label=element('label','Couleur d’accent');color.type='color';color.value=cookie('orbit_accent')||'#9282ff';color.oninput=()=>{accent(color.value);preference('orbit_accent',color.value)};label.append(color);
     const width=element('input'),sizing=element('label','Largeur de navigation');width.type='range';width.min=190;width.max=350;width.value=cookie('orbit_nav')||240;
     width.oninput=()=>{setWidth(width.value);preference('orbit_nav',width.value)};sizing.append(width);
-    content.append(choices,label,sizing,button('Mon profil',()=>window.openMemberProfile(activeUser.username)),button('Sessions du compte',sessions),button('Double authentification',factors),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
+    const nav=element('nav'),panel=element('section');
+    nav.className='settings-nav';nav.setAttribute('aria-label','Rubriques des réglages');panel.className='settings-panel';
+    const sections={
+      Apparence:[choices,label,sizing,button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');preference('orbit_focus',document.body.classList.contains('orbit-focus')?'1':'0');dialog.close()})],
+      Compte:[button('Mon profil',()=>window.openMemberProfile(activeUser.username)),button('Sessions du compte',sessions),button('Double authentification',factors),button('Confidentialité et contacts',contacts)],
+      Audio:[button('Configurer mes périphériques',()=>{dialog.close();by('callOptions').open=true;by('voiceInput').focus()})]
+    };
+    function section(name){
+      panel.replaceChildren(...sections[name]);panel.setAttribute('aria-label',name);
+      for(const item of nav.children)item.setAttribute('aria-pressed',String(item.textContent===name));
+    }
+    for(const name of Object.keys(sections))nav.append(button(name,()=>section(name)));
+    content.append(nav,panel);section('Apparence');
   };
 })();
