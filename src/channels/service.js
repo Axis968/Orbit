@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { P } = require('../permissions');
+const { P, ALL_PERMISSIONS, memberHighestPosition } = require('../permissions');
 const { resolveChannelPermissions } = require('../permissions');
 const { resolveServerPermissions } = require('../servers/resolve');
 
@@ -15,7 +15,6 @@ const NAME_RE = /^[a-z0-9\- ]{1,64}$/;
 
 function newId() {
   return crypto.randomUUID();
-
 }
 
 function publicChannel(row) {
@@ -48,10 +47,11 @@ function createCategory(db, { serverId, userId, name, position }) {
   const trimmed = String(name || '').trim().slice(0, 64);
   if (!trimmed) return { error: 'invalid_name' };
   const id = newId();
+  const pos = Number.isInteger(position) ? position : 0;
   db.prepare(
     `INSERT INTO channel_categories (id, server_id, name, position) VALUES (?, ?, ?, ?)`
-  ).run(id, serverId, trimmed, Number.isInteger(position) ? position : 0);
-  return { category: { id, server_id: serverId, name: trimmed, position: position || 0 } };
+  ).run(id, serverId, trimmed, pos);
+  return { category: { id, server_id: serverId, name: trimmed, position: pos } };
 }
 
 function deleteCategory(db, { serverId, categoryId, userId }) {
@@ -61,6 +61,7 @@ function deleteCategory(db, { serverId, categoryId, userId }) {
     .prepare('SELECT * FROM channel_categories WHERE id = ? AND server_id = ?')
     .get(categoryId, serverId);
   if (!row) return { error: 'not_found' };
+  // Member channels fall back to no category via ON DELETE SET NULL.
   db.prepare('DELETE FROM channel_categories WHERE id = ?').run(categoryId);
   return {};
 }
@@ -71,7 +72,7 @@ function createChannel(db, { serverId, userId, type, name, topic, categoryId, is
   if (!CHANNEL_TYPES.includes(type)) return { error: 'invalid_type' };
   const trimmed = String(name || '').trim().toLowerCase().slice(0, 64);
   if (!NAME_RE.test(trimmed)) {
-    return { error: 'invalid_name', message: 'Channel names: 1-64 chars, a-z 0-9, spaces and hyphens.' };
+    return { error: 'invalid_name', message: 'Channel names: 1-64 chars, a-z, 0-9, spaces and hyphens.' };
   }
   if (categoryId) {
     const cat = db
@@ -157,6 +158,7 @@ function deleteChannel(db, { serverId, channelId, userId }) {
   if (!channel || channel.server_id !== serverId) return { error: 'not_found' };
   const check = requireServerPerm(db, serverId, userId, P.MANAGE_CHANNELS);
   if (check.error) return check;
+  // Messages, attachments, reactions, overwrites and read states cascade.
   db.prepare('DELETE FROM channels WHERE id = ?').run(channelId);
   return {};
 }
@@ -192,8 +194,9 @@ function listChannelsForUser(db, serverId, userId) {
 
 /**
  * Sets a permission overwrite for a role or user on a channel.
- * Requires MANAGE_ROLES (consistent with Discord-style semantics: role
- * management permission governs permission grants).
+ * Requires MANAGE_ROLES. Role overwrites may only target roles strictly
+ * below the actor's highest role (owners bypass the hierarchy check).
+ * Setting allow and deny both to zero removes the overwrite.
  */
 function setOverwrite(db, { serverId, channelId, userId, targetType, targetId, allow, deny }) {
   const channel = getChannel(db, channelId);
@@ -201,16 +204,25 @@ function setOverwrite(db, { serverId, channelId, userId, targetType, targetId, a
   const check = requireServerPerm(db, serverId, userId, P.MANAGE_ROLES);
   if (check.error) return check;
   if (!['role', 'user'].includes(targetType)) return { error: 'invalid_target_type' };
+
+  let allowBits;
+  let denyBits;
+  try {
+    allowBits = allow === undefined || allow === null ? 0n : BigInt(allow) & ALL_PERMISSIONS;
+    denyBits = deny === undefined || deny === null ? 0n : BigInt(deny) & ALL_PERMISSIONS;
+  } catch {
+    return { error: 'invalid_bits' };
+  }
+
   if (targetType === 'role') {
     const role = db
       .prepare('SELECT id, position FROM roles WHERE id = ? AND server_id = ?')
       .get(targetId, serverId);
     if (!role) return { error: 'invalid_target' };
-    const { memberHighestPosition } = require('../permissions');
-    const actorPos = memberHighestPosition(db, serverId, userId);
     const server = db.prepare('SELECT owner_id FROM servers WHERE id = ?').get(serverId);
-    if (server.owner_id !== userId && role.position >= actorPos) {
-      return { error: 'hierarchy' };
+    if (server.owner_id !== userId) {
+      const actorPos = memberHighestPosition(db, serverId, userId);
+      if (role.position >= actorPos) return { error: 'hierarchy' };
     }
   } else {
     const target = db
@@ -218,21 +230,7 @@ function setOverwrite(db, { serverId, channelId, userId, targetType, targetId, a
       .get(serverId, targetId);
     if (!target) return { error: 'invalid_target' };
   }
-  let allowBits = 0n;
-  let denyBits = 0n;
-  try {
-    allowBits = allow === undefined || allow === null ? 0n : BigInt(allow) & BigInt(0x7fffffffffffffff) | BigInt(allow) >= 0n ? BigInt(allow) : 0n;
-  } catch {
-    return { error: 'invalid_bits' };
-  }
-  // Simpler and safer: parse, then mask to the known permission set.
-  const { ALL_PERMISSIONS } = require('../permissions');
-  try {
-    allowBits = allow === undefined || allow === null ? 0n : BigInt(allow) & ALL_PERMISSIONS;
-    denyBits = deny === undefined || deny === null ? 0n : BigInt(deny) & ALL_PERMISSIONS;
-  } catch {
-    return { error: 'invalid_bits' };
-  }
+
   if (allowBits === 0n && denyBits === 0n) {
     db.prepare(
       'DELETE FROM channel_overwrites WHERE channel_id = ? AND target_type = ? AND target_id = ?'
