@@ -1,7 +1,7 @@
 name: Validate Linux and macOS packages
 on:
   push:
-    paths: [package.json, .github/workflows/portable.yml, scripts/check-installed.mjs]
+    paths: [package.json, package-lock.json, server.mjs, 'public/**', 'backend/**', 'desktop/**', 'build/**', 'test/**', .github/workflows/portable.yml, scripts/check-installed.mjs]
   workflow_dispatch:
 permissions:
   contents: read

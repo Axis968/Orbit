@@ -2,7 +2,7 @@ name: Windows installer
 on:
   push:
     branches: [main]
-    paths: [package.json, .github/workflows/windows-installer.yml, scripts/check-installed.mjs]
+    paths: [package.json, package-lock.json, server.mjs, 'public/**', 'backend/**', 'desktop/**', 'build/**', 'test/**', .github/workflows/windows-installer.yml, scripts/check-installed.mjs]
   workflow_dispatch:
 
 permissions:
