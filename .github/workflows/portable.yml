@@ -1,0 +1,85 @@
+name: Test portable Orbit 3.0
+on:
+  push:
+    paths: [.github/workflows/portable.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            kind: linux
+          - os: macos-15
+            kind: mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4cae6de73d3c61868404c6a4fed8ce21f317eaee
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build and verify Linux AppImage
+        if: matrix.kind == 'linux'
+        run: |
+          set -eu
+          npx --no-install electron-builder --linux AppImage --x64 --publish never
+          app=$(find dist release -name '*.AppImage' -print 2>/dev/null | head -1)
+          chmod +x "$app"
+          "$app" --appimage-extract >/dev/null
+          xvfb-run -a bash -ec '
+            for phase in --fresh --restart; do
+              ./squashfs-root/AppRun --no-sandbox --user-data-dir="$RUNNER_TEMP/qa-profile" --remote-debugging-port=9323 >"$RUNNER_TEMP/orbit.log" 2>&1 &
+              pid=$!
+              trap "kill $pid 2>/dev/null || true" EXIT
+              node scripts/check-installed.mjs "$phase"
+              kill -TERM "$pid"
+              wait "$pid" || true
+              trap - EXIT
+            done'
+          mkdir -p portable
+          cp "$app" portable/
+      - name: Build and verify macOS archive
+        if: matrix.kind == 'mac'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -eu
+          npx --no-install electron-builder --mac zip --arm64 --publish never
+          archive=$(find release -name '*.zip' | head -1)
+          ditto -x -k "$archive" "$RUNNER_TEMP/orbit-installed"
+          for phase in --fresh --restart; do
+            "$RUNNER_TEMP/orbit-installed/Orbit.app/Contents/MacOS/Orbit" --user-data-dir="$RUNNER_TEMP/qa-profile" --remote-debugging-port=9323 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            node scripts/check-installed.mjs "$phase"
+            kill -TERM "$pid"
+            wait "$pid" || true
+            trap - EXIT
+          done
+          mkdir -p portable
+          cp "$archive" portable/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-3.0.0-${{ matrix.kind }}
+          path: portable/*
+  publish:
+    needs: portable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: portable
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v3.0.0 portable/* --repo "$GITHUB_REPOSITORY"
