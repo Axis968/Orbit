@@ -29,6 +29,18 @@ app.whenReady().then(async()=>{
   service=utilityProcess.fork(resolve('server.mjs'),[],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',NODE_ENV:'development',APP_DATA_DIR:folder}});
   const [ready]=await once(service,'message');
   const a=await client(ready.url,'VoiceAlice'),b=await client(ready.url,'VoiceBob');
+  const third=await client(ready.url,'VoiceCleo');
+  for(const win of [a,b,third]){
+    await wait(win,"document.querySelectorAll('#voicePeers span').length===2 && Array.from(document.querySelectorAll('#voicePeers span')).every(row=>row.querySelector('audio')?.srcObject?.active)");
+    await win.webContents.executeJavaScript(`window.groupContext=new AudioContext();window.groupMeters=Array.from(document.querySelectorAll('#voicePeers span')).map(row=>{
+      const meter=groupContext.createAnalyser();groupContext.createMediaStreamSource(row.querySelector('audio').srcObject).connect(meter);return meter
+    });groupContext.resume()`,true);
+    await wait(win,"groupMeters.every(meter=>{const values=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(values);return values.some(n=>Math.abs(n)>.002)})");
+    await win.webContents.executeJavaScript("groupContext.close()");
+  }
+  await third.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
+  third.destroy();await wait(a,"document.querySelectorAll('#voicePeers span').length===1");
+  console.log('PASS Three simultaneous clients received PCM on six paths');
   async function checkAudio(){
   for(const win of [a,b]){
     await wait(win,"document.querySelector('#voicePeers audio')?.srcObject?.getAudioTracks()[0]?.readyState==='live'");

@@ -55,7 +55,7 @@ const OrbitVoice=(()=>{
     el('voiceLeave').hidden=!stream&&!reconnect&&!joining;el('voiceMute').hidden=!stream;
     el('voiceMute').textContent=!muted?'Couper le micro':'Activer le micro';
   }
-  function remove(id){const peer=peers.get(id);if(!peer)return;peers.delete(id);peer.pc.close();peer.audio.srcObject=null;peer.system.srcObject=null;peer.video.srcObject=null;peer.label.remove()}
+  function remove(id){const peer=peers.get(id);if(!peer)return;peers.delete(id);clearTimeout(peer.retryTimer);peer.pc.close();peer.audio.srcObject=null;peer.system.srcObject=null;peer.video.srcObject=null;peer.label.remove()}
   function reset(){
     clearInterval(statsTimer);statsTimer=null;reconnect=false;muted=false;held=false;generation++;cameraBusy=false;camera?.stop();camera=null;screenAudio?.stop();screenAudio=null;
     if(stream)send({type:'voice-leave'});
@@ -109,11 +109,28 @@ const OrbitVoice=(()=>{
     pc.ontrack=event=>{if(event.track.kind==='video'){video.srcObject=new MediaStream([event.track]);return}const audioSlots=pc.getTransceivers().filter(slot=>slot.receiver.track.kind==='audio');
       const output=event.transceiver===audioSlots[1]?system:audio;
       output.srcObject=new MediaStream([event.track]);output.play().catch(()=>status('Lecture audio bloquée par le navigateur.'))};
+    const restart=async()=>{
+      if(peers.get(member.id)!==peer||!offerer||!['disconnected','failed'].includes(pc.iceConnectionState))return;
+      peer.attempts=(peer.attempts||0)+1;
+      try{
+        if(pc.signalingState==='stable')await description(pc,member.id,'offer',true);
+      }catch{status('Nouvelle tentative de connexion audio…')}
+      if(peers.get(member.id)!==peer)return;
+      if(peer.attempts<4)peer.retryTimer=setTimeout(restart,4000*peer.attempts);
+      else if(pc.iceConnectionState==='failed')status('Relais audio inaccessible. Quitte puis rejoins le vocal.');
+    };
+    pc.oniceconnectionstatechange=()=>{
+      if(!offerer)return;
+      if(['connected','completed'].includes(pc.iceConnectionState)){clearTimeout(peer.retryTimer);peer.retryTimer=null;peer.attempts=0}
+      else if(['disconnected','failed'].includes(pc.iceConnectionState)&&!peer.retryTimer){
+        peer.retryTimer=setTimeout(restart,pc.iceConnectionState==='failed'?100:2200);
+      }
+    };
     pc.onconnectionstatechange=()=>{if(peers.get(member.id)===peer)label.firstChild.textContent=member.name+' · '+({connected:'en ligne',failed:'échec réseau',disconnected:'interrompu'}[pc.connectionState]||'connexion')};
     return peer;
   }
-  async function description(pc,to,type){
-    const desc=type==='offer'?await pc.createOffer():await pc.createAnswer();
+  async function description(pc,to,type,iceRestart=false){
+    const desc=type==='offer'?await pc.createOffer({iceRestart}):await pc.createAnswer();
     await pc.setLocalDescription(desc);send({type:'voice-signal',to,signal:desc});
   }
   async function receive(data){
@@ -130,7 +147,7 @@ const OrbitVoice=(()=>{
       }
       if(data.type==='voice-signal'){
         const peer=peers.get(data.from);if(!peer)return;
-        peer.chain=peer.chain.then(async()=>{
+        peer.chain=peer.chain.catch(()=>{}).then(async()=>{
           const {pc,pending}=peer,signal=data.signal;
           if(signal.type==='offer'||signal.type==='answer'){
             await pc.setRemoteDescription(signal);
