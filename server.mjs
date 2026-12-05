@@ -633,8 +633,8 @@ const server = createServer(async (req,res) => {
     if (url.pathname.startsWith('/api/')) return await api(req,res,url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res,405,{error:'Method not allowed.'});
     const path = url.pathname === '/' ? '/index.html' : url.pathname;
-    if (!['/index.html','/styles.css','/app.js','/voice.js','/workspace.js','/workspace.css'].includes(path)) return json(res,404,{error:'Not found.'});
-    const file = await readFile(resolve(publicDir,path.slice(1)));
+    if (!['/index.html','/styles.css','/app.js','/voice.js','/workspace.js','/workspace.css','/markdown.js','/markdown-it.js'].includes(path)) return json(res,404,{error:'Not found.'});
+    const file = await readFile(path==='/markdown-it.js' ? resolve(root,'node_modules/markdown-it/dist/browser/markdown-it.umd.min.js') : resolve(publicDir,path.slice(1)));
     res.writeHead(200,{'Content-Type':mime[extname(path)],'Cache-Control':'no-cache'});
     res.end(req.method === 'HEAD' ? undefined : file);
   } catch (error) {

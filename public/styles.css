@@ -66,3 +66,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-
 .voice-bar strong,.voice-bar small{display:block}.voice-bar strong{font-size:13px}.voice-bar small{font-size:11px;color:var(--text);opacity:.76;margin-top:3px}
 .voice-controls{margin-left:auto;display:flex;gap:6px}.voice-controls button{border:1px solid #89869c66;background:transparent;border-radius:8px;color:inherit;padding:6px 12px;cursor:pointer}.voice-controls #voiceJoin{background:#5846bd;color:white;border-color:transparent}.voice-controls button:focus-visible{outline:2px solid #9a8cff}
 #voicePeers:empty{display:none}#voicePeers{flex-basis:100%;display:flex;flex-wrap:wrap;gap:5px}#voicePeers span{font-size:11px;padding:3px 8px;border-radius:12px;background:#8882}
+
+.markdown { overflow-wrap:anywhere; min-width:0; overflow-x:auto }
+.markdown pre { padding:.65rem; overflow-x:auto; background:var(--panel,#181923); border-radius:6px }
+.markdown blockquote { margin-inline:0; border-inline-start:3px solid currentColor; padding-inline-start:.75rem }
+.markdown :is(th,td) { padding:.25rem .5rem; border:1px solid currentColor }
