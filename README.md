@@ -72,3 +72,9 @@ Le vocal est également accessible depuis une conversation privée ou un groupe.
 ### API complémentaire
 
 Les routes exigent le cookie de session, et les écritures exigent une origine autorisée. GET /api/notebook retourne body et revision. PUT sur la même route accepte ces deux champs et retourne 409 en cas de conflit. GET et POST /api/servers/{id}/tasks listent et créent les tâches. PUT /api/servers/{id}/tasks/{task} accepte un booléen done. GET /api/ice retourne les serveurs ICE configurés pour le client connecté.
+
+### Sauvegarde et restauration
+
+Depuis les sources, avec Node.js et un volume acceptant les liens physiques (par exemple NTFS), exécutez `node scripts/database-copy.mjs "chemin/vers/orbit.sqlite" "sauvegardes/orbit-decembre.sqlite"`. Créez le dossier de destination au préalable. SQLite capture les transactions validées, même si le serveur reste ouvert. Le script contrôle l’intégrité avant publication et refuse d’écraser un fichier.
+
+Pour restaurer, choisissez un **nouveau dossier vide** et lancez la même commande depuis la sauvegarde vers `nouveau-dossier/orbit.sqlite`. Démarrez ensuite le serveur en pointant `APP_DATA_DIR` sur ce dossier. La base contient des conversations privées et des sessions. Stockez ses copies dans un emplacement à accès restreint.

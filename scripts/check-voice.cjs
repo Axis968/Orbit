@@ -29,6 +29,7 @@ app.whenReady().then(async()=>{
   service=utilityProcess.fork(resolve('server.mjs'),[],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',NODE_ENV:'development',APP_DATA_DIR:folder}});
   const [ready]=await once(service,'message');
   const a=await client(ready.url,'VoiceAlice'),b=await client(ready.url,'VoiceBob');
+  async function checkAudio(){
   for(const win of [a,b]){
     await wait(win,"document.querySelector('#voicePeers audio')?.srcObject?.getAudioTracks()[0]?.readyState==='live'");
     await win.webContents.executeJavaScript(`window.ctx=new AudioContext();window.meter=ctx.createAnalyser();
@@ -39,5 +40,16 @@ app.whenReady().then(async()=>{
   await wait(b,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.every(n=>Math.abs(n)<0.002)})()");
   await a.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
   await wait(b,"document.getElementById('voicePeers').childElementCount===0");
-  console.log('PASS Two Electron clients received audio, muted and left');
+  await b.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
+  for(const win of [a,b])await win.webContents.executeJavaScript("ctx.close()");
+  }
+  await checkAudio();
+  const id=await a.webContents.executeJavaScript("request('/api/conversations',{usernames:['VoiceBob']}).then(result=>result.conversation.id)");
+  for(const win of [a,b]){
+    await win.webContents.executeJavaScript("loadConversations().then(()=>selectConversation(conversations.find(dm=>dm.id==="+JSON.stringify(id)+")))");
+    await win.webContents.executeJavaScript("document.getElementById('voiceJoin').click()",true);
+    await wait(win,"document.getElementById('voiceStatus').textContent==='Micro connecté'");
+  }
+  await checkAudio();
+  console.log('PASS Bidirectional PCM, mute and leave in channel and private conversation');
 }).then(()=>{service?.kill();app.exit(0)},error=>{console.error(error);service?.kill();app.exit(1)});
