@@ -89,5 +89,26 @@ app.whenReady().then(async()=>{
   await b.webContents.executeJavaScript("document.querySelector('.message audio.chat-media').play()",true);
   await wait(b,"document.querySelector('.message audio.chat-media').currentTime>0.1");
   console.log('PASS Recorded WebM, private delivery and playback');
+  const inspector=a.webContents.debugger;
+  inspector.attach();
+  try{
+    await a.webContents.executeJavaScript(`window.qaTracks=[];
+      const capture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia=async (...args)=>{
+        const media=await capture(...args);qaTracks.push(...media.getTracks());return media;
+      };`);
+    const samples=[];
+    for(let cycle=0;cycle<6;cycle++){
+      for(const win of [a,b])await win.webContents.executeJavaScript("document.getElementById('voiceJoin').click()",true);
+      await wait(a,"document.querySelector('#voicePeers audio')?.srcObject?.active && qaTracks.length>0");
+      for(const win of [a,b])await win.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
+      await wait(a,"qaTracks.every(t=>t.readyState==='ended') && document.getElementById('voicePeers').childElementCount===0");
+      await a.webContents.executeJavaScript("qaTracks.length=0;void 0");
+      await inspector.sendCommand('HeapProfiler.collectGarbage');
+      samples.push((await inspector.sendCommand('Runtime.getHeapUsage')).usedSize);
+    }
+    console.log('PASS Six call cycles released captured tracks and peer elements. Renderer JS heap after GC (bytes):',samples.join(', '));
+    if(samples.at(-1)-samples[1]>8*1024*1024)throw Error('Renderer retained over 8 MiB across four measured call cycles');
+  }finally{inspector.detach()}
   console.log('PASS Bidirectional PCM, mute and leave in channel and private conversation');
 }).then(()=>{service?.kill();app.exit(0)},error=>{console.error(error);service?.kill();app.exit(1)});
