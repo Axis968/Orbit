@@ -66,7 +66,7 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 |---|---|---|---|
 | Design system | Partiel | `public/styles.css`, `public/workspace.css` | Styles et thèmes existants. Audit de cohérence global à réaliser. |
 | Animations optimisées | À valider | `public/styles.css` | Profilage GPU et mouvements réduits à effectuer. |
-| Icônes harmonisées | Ouvert | `public/index.html` | Commandes existantes à harmoniser. |
+| Icônes harmonisées | Partiel | `public/index.html`, `public/workspace.css` | Icônes vectorielles locales pour navigation, notifications, rôles et envoi. Contrôle du rendu dans le scénario installé. |
 | Menus contextuels | Testé | `public/message-menu.js`, `scripts/check-installed.mjs` | Ouverture par Maj+F10, fermeture par Échap et retour du focus dans P. |
 | Transitions de pages | Ouvert | — | Parcours et réduction du mouvement à réaliser. |
 | Paramètres repensés | Partiel | `public/workspace.js`, `public/voice.js` | Sécurité du compte, confidentialité et périphériques disponibles dans des panneaux distincts. |
@@ -86,7 +86,7 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 | Protections XSS, IPC, SSRF, WebSocket | Partiel | `desktop/main.cjs`, `server.mjs`, `public/app.js` | Rendu texte, origine et contrôle des accès. Tests de non-régression des quatre surfaces à compléter. |
 | Migrations SQLite non destructives | Testé | `server.mjs`, `backend`, `scripts/database-copy.mjs` | Migration depuis ancien schéma et sauvegarde des données WAL dans I. |
 | Gestion des sessions | Testé | `server.mjs`, `public/workspace.js` | Révocation, fermeture du socket associé et isolation dans I. |
-| Mises à jour automatiques vérifiées | Ouvert | — | Canal de distribution signé et vérificateur à implémenter. |
+| Mises à jour automatiques vérifiées | Partiel | `desktop/updates.cjs`, `scripts/sign-update.mjs`, `test/updates.test.mjs` | Validation Ed25519, anti-retour de version et empreinte du paquet testés sur fichiers. Clé de production et distribution signée absentes. |
 | Signature des binaires | Externe | `.github/workflows` | Certificat et identités de signature non disponibles. |
 
 ## Performances
@@ -98,7 +98,7 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 | Réduction des requêtes réseau | À valider | `public/app.js` | Brouillons temporisés. Volume avant/après à mesurer. |
 | Optimisation SQLite | Testé | `backend/permissions.mjs`, `scripts/bench-permissions.mjs` | Requêtes préparées et jointure par salon. Équivalence vérifiée de 0 à 32 rôles dans B. |
 | Chargement différé des composants | Partiel | `public/app.js` | Images différées et médias sans préchargement. Modules JS à découper. |
-| Détection des fuites mémoire | Ouvert | — | Mesure prolongée de tas et des pistes média à effectuer. |
+| Détection des fuites mémoire | À valider | `scripts/check-voice.cjs` | Six cycles de connexion testés par le scénario vocal, avec mesure du tas après GC et contrôle de fermeture des pistes. Mesure prolongée restante. |
 | Tests multiclients simultanés | Testé | `scripts/check-voice.cjs`, `test/realtime.test.mjs` | Trois clients Electron, six chemins audio, vidéo et MP dans V. |
 | Benchmarks comparatifs 3.0/3.1 | Partiel | `scripts/bench-permissions.mjs` | B couvre les permissions SQLite. Rendu, appels et démarrage à comparer. |
 
@@ -112,3 +112,11 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 ## Critères de publication
 
 Les trois paquets doivent passer les tests sur la révision retenue. La validation matérielle du son système, le passage par un relais TURN externe et les fonctions ouvertes ci-dessus restent à traiter. Les workflows de développement produisent des artefacts sans créer de release.
+
+## Activer le canal de mise à jour
+
+Le paquet lit une clé publique Ed25519 SPKI au format PEM dans `desktop/release-public.pem`. Fournir cette clé **avant la compilation du client**. Garder la clé privée hors du dépôt et du paquet. En son absence, le client ne contacte pas le canal de mise à jour.
+
+Après validation des trois paquets, le responsable renseigne `ORBIT_SIGNING_KEY_FILE` avec le chemin du fichier privé puis exécute `node scripts/sign-update.mjs VERSION DOSSIER win32-x64=INSTALLATEUR linux-x64=APPIMAGE darwin-arm64=ZIP`. Utiliser un dossier de sortie neuf. Publier les trois paquets et les fichiers `orbit-update.json` et `orbit-update.sig` dans la même release GitHub stable, avec le tag `vVERSION`. Les fichiers doivent conserver leurs noms.
+
+Au démarrage, le client vérifie la signature avec sa clé embarquée, la version, la plateforme, la longueur et le SHA-256. L’utilisateur confirme le téléchargement puis l’ouverture de l’installateur Windows ou l’affichage du paquet Linux/macOS. La signature de ce manifeste et la signature native de l’application nécessitent des clés distinctes.

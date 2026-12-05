@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign,createHash} from 'node:crypto';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import updates from '../desktop/updates.cjs';
+test('update trust, rollback prevention, platform selection and byte verification',async t=>{
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  const pem=publicKey.export({type:'spki',format:'pem'});
+  const data=Buffer.from('Orbit test package');
+  const asset={name:'Orbit.exe',bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+  const bytes=Buffer.from(JSON.stringify({version:'3.1.0',assets:{'win32-x64':asset}}));
+  const signature=sign(null,bytes,privateKey);
+  const select=(current,platform='win32')=>updates.selectAsset(bytes,signature,pem,current,platform,'x64');
+  assert.equal(select('3.1.0-dev.1').name,asset.name);
+  assert.equal(select('3.2.0'),null);assert.equal(select('3.1.0'),null);assert.equal(select('3.0.0','linux'),null);
+  assert.throws(()=>updates.selectAsset(Buffer.concat([bytes,Buffer.from(' ')]),signature,pem,'3.0.0','win32','x64'),/Signature/);
+  const dir=await mkdtemp(join(tmpdir(),'orbit-verify-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  await assert.rejects(updates.saveVerified(new Response('short'),asset,dir),/Intégrité/);
+  await assert.rejects(updates.saveVerified(new Response(Buffer.concat([data,data])),asset,dir),/volumineux/);
+  await assert.rejects(updates.saveVerified(new Response(Buffer.alloc(data.length)),asset,dir),/Intégrité/);
+  assert.deepEqual(await readFile(await updates.saveVerified(new Response(data),asset,dir)),data);
+  await assert.rejects(updates.saveVerified(new Response(data),asset,dir),/EEXIST/);
+});

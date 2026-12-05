@@ -1,8 +1,9 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const {checkUpdates}=require('./updates.cjs');
 const {chooseDisplay}=require('./display-picker.cjs');
-const { app, BrowserWindow, dialog, utilityProcess, desktopCapturer } = require('electron');
+const { app, BrowserWindow, dialog, utilityProcess, desktopCapturer, shell } = require('electron');
 
 if (!app.isPackaged) {
   const devUserData = path.join(__dirname, '..', '.cache', 'user-data');
@@ -147,6 +148,7 @@ app.whenReady().then(() => {
   showLoading();
   log('Démarrage du service Node local.');
   startService();
+  if(app.isPackaged)checkUpdates({app,dialog,shell,window:mainWindow}).catch(error=>log('Mise à jour indisponible',error));
 }).catch(error => showFailure('Orbit n’a pas réussi à démarrer.', error));
 
 app.on('window-all-closed', () => app.quit());
