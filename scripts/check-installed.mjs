@@ -66,6 +66,7 @@ async function post(path,data) {
 }
 try {
   await call('Runtime.enable');
+  await wait("document.readyState==='complete' && typeof connectSocket==='function'");
   if(restart){
     await wait(el('currentName')+".textContent==='OrbitTester'");
     await wait("document.documentElement.dataset.theme==='light'");
@@ -112,4 +113,8 @@ try {
     console.log('PASS Invitation, private conversation, realtime room isolation and cancel');
   }
   assert.deepEqual(errors,[]);
+ }catch(error){
+  console.error('Renderer errors:',errors);
+  console.error('Orbit screen:',await evaluate("Object.fromEntries(['authTitle','authError','currentName','connectionState','status','toast','channelName','dialogTitle'].map(id=>[id,document.getElementById(id)?.textContent]))"));
+  throw error;
 }finally{ws.close()}
