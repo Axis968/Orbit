@@ -36,6 +36,11 @@ app.whenReady().then(async()=>{
       ctx.createMediaStreamSource(document.querySelector('#voicePeers audio').srcObject).connect(meter);ctx.resume()`,true);
     await wait(win,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.some(n=>Math.abs(n)>0.002)})()");
   }
+  await a.webContents.executeJavaScript("document.getElementById('voicePtt').click()");
+  await wait(b,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.every(n=>Math.abs(n)<0.002)})()");
+  await a.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{code:'ControlRight'}))");
+  await wait(b,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.some(n=>Math.abs(n)>0.002)})()");
+  await a.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keyup',{code:'ControlRight'}));document.getElementById('voicePtt').click()");
   for(const win of [a,b])await win.webContents.executeJavaScript("document.getElementById('voiceCamera').click()",true);
   for(const win of [a,b])await wait(win,"(()=>{const v=document.querySelector('#voicePeers video');return v&&!v.hidden&&v.videoWidth>0&&v.getVideoPlaybackQuality().totalVideoFrames>2})()");
   await a.webContents.executeJavaScript("document.getElementById('voiceCamera').click()");
@@ -48,7 +53,8 @@ app.whenReady().then(async()=>{
   await b.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
   for(const win of [a,b])await win.webContents.executeJavaScript("ctx.close()");
   }
-  await a.webContents.executeJavaScript("socket.close()");
+  await a.webContents.executeJavaScript("window.beforeDisconnect=socket;socket.close()");
+  await wait(a,"socket && socket!==window.beforeDisconnect && socket.readyState===WebSocket.OPEN");
   await wait(a,"document.getElementById('voiceStatus').textContent==='Micro connecté' && document.querySelector('#voicePeers audio')?.srcObject?.active");
   await a.webContents.executeJavaScript("document.getElementById('callOptions').open=true");
   await wait(a,"document.getElementById('voiceInput').options.length>1 && document.getElementById('voiceVideoInput').options.length>1");
