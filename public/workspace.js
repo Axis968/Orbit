@@ -36,6 +36,25 @@
     try{const data=await request(base);if(!list.isConnected)return;list.replaceChildren(...data.tasks.map(row));add.disabled=false}catch(e){feedback(e.message)}
     form.onsubmit=async e=>{e.preventDefault();if(add.disabled)return;add.disabled=true;try{list.prepend(row(await request(base,{title:input.value})));input.value='';input.focus()}catch(error){feedback(error.message)}finally{add.disabled=false}};
   };
+  async function contacts(){
+    open('Contacts et confidentialité');
+    const list=element('div');content.append(list);feedback('Chargement…');
+    const data=await request('/api/contacts');if(!list.isConnected)return;feedback('');
+    const form=element('form'),input=element('input');input.placeholder='Pseudonyme';input.required=true;input.setAttribute('aria-label','Pseudonyme à inviter');
+    form.append(input,element('button','Demander en ami'));list.append(form);
+    const change=async(action,username)=>{await request('/api/contacts',{action,username});await contacts()};
+    form.onsubmit=async event=>{event.preventDefault();try{await change('request',input.value)}catch(e){feedback(e.message)}};
+    const label=element('label'),check=element('input');check.type='checkbox';check.checked=data.friendsOnly;
+    check.onchange=async()=>{try{await request('/api/contacts',{action:'privacy',friendsOnly:check.checked})}catch(e){check.checked=!check.checked;feedback(e.message)}};
+    label.append(check,document.createTextNode(' Seuls mes amis peuvent créer une nouvelle conversation avec moi'));list.append(label);
+    for(const entry of data.contacts){
+      const row=element('p',entry.username+' · '+(entry.accepted?'Ami':entry.outgoing?'Demande envoyée':'Demande reçue'));
+      if(!entry.accepted&&!entry.outgoing)row.append(button('Accepter',()=>change('accept',entry.username)));
+      row.append(button(entry.accepted?'Retirer':entry.outgoing?'Annuler':'Refuser',()=>change('remove',entry.username)));list.append(row);
+    }
+    if(!data.contacts.length)list.append(element('p','Aucun contact pour le moment.'));
+  }
+  by('openContacts').onclick=()=>contacts().catch(e=>feedback(e.message));
   async function sessions(){
     open('Sessions du compte');
     const list=element('div');content.append(list);

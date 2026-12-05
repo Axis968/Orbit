@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7]);
   migrated.close();
 });
 
@@ -152,6 +152,13 @@ test('community membership, channel permissions, realtime messages, and persiste
   assert.equal((await api(running.url,draft,{method:'PUT',cookie:ownerCookie,body:{body:'privé'}})).response.status,200);
   assert.equal((await api(running.url,draft,{cookie:b.cookie})).response.status,403);
   assert.equal((await api(running.url,draft,{cookie:ownerCookie})).data.body,'privé');
+  const contact=(cookie,data)=>api(running.url,'/api/contacts',{cookie,method:'POST',body:data});
+  assert.equal((await contact(b.cookie,{action:'privacy',friendsOnly:true})).response.status,200);
+  assert.equal((await api(running.url,'/api/conversations',{cookie:ownerCookie,method:'POST',body:{usernames:['MemberTest']}})).response.status,403);
+  assert.equal((await contact(ownerCookie,{action:'request',username:'MemberTest'})).response.status,200);
+  assert.equal((await contact(ownerCookie,{action:'accept',username:'MemberTest'})).response.status,409);
+  assert.equal((await contact(b.cookie,{action:'accept',username:'OwnerTest'})).response.status,200);
+  assert.equal((await api(running.url,'/api/contacts',{cookie:b.cookie})).data.contacts[0].accepted,1);
   const invalidInvite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{hours:0}});assert.equal(invalidInvite.response.status,400);
   const invite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{hours:2,maxUses:1}});assert.equal(invite.response.status,201);assert.equal(invite.data.invite.maxUses,1);assert.ok(Math.abs(invite.data.invite.expiresAt-Date.now()-7200000)<10000);
   const joined=await api(running.url,`/api/invites/${invite.data.invite.code}/join`,{method:'POST',cookie:b.cookie,body:{}});assert.equal(joined.response.status,200);

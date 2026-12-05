@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
+import {contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
 import {draftMigration,draftRoutes} from './backend/drafts.mjs';
 import {attachmentMigration,attachmentRoutes} from './backend/attachments.mjs';
 import {iceConfiguration} from './backend/ice.mjs';
@@ -154,7 +155,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -308,6 +309,7 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
+const handleContacts=contactRoutes({db,currentUser,json,body,limited});
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
@@ -318,6 +320,7 @@ async function api(req, res, url) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/contacts')return handleContacts(req,res);
   if(path==='/api/draft')return handleDraft(req,res,url);
   if(path==='/api/attachments')return handleAttachment(req,res,url);
   if(path==='/api/ice'&&req.method==='GET'){
@@ -433,6 +436,7 @@ async function api(req, res, url) {
     const uniqueKey=kind==='direct'?`direct:${memberIds.join(':')}`:`group:${randomUUID()}`;
     const existing=kind==='direct'?db.prepare('SELECT id FROM conversations WHERE unique_key=?').get(uniqueKey):null;
     if(existing)return json(res,200,{conversation:{id:existing.id,kind,label:others[0].username}});
+    if(others.some(other=>!acceptsInvite(db,user.id,other.id)))return json(res,403,{error:'Les préférences du destinataire empêchent cette invitation.'});
     const id=randomUUID(),createdAt=now();
     db.exec('BEGIN IMMEDIATE');
     try{
