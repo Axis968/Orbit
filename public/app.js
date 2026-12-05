@@ -15,7 +15,7 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&document.activeElement===searchInput){searchInput.value='';applyMessageSearch();searchInput.blur()}
 });
 const savedTheme=document.cookie.split('; ').find(item=>item.startsWith('orbit_theme='))?.slice('orbit_theme='.length)||localStorage.getItem('orbit-theme');if(savedTheme==='light')document.documentElement.dataset.theme='light';
-function updateThemeButton(){const light=document.documentElement.dataset.theme==='light';$('themeToggle').textContent=light?'☾':'☼';$('themeToggle').title=light?'Activer le thème sombre':'Activer le thème clair';$('themeToggle').setAttribute('aria-label',$('themeToggle').title)}
+function updateThemeButton(){const light=document.documentElement.dataset.theme==='light';$('themeToggle').setAttribute('aria-pressed',String(light));$('themeToggle').title=light?'Activer le thème sombre':'Activer le thème clair';$('themeToggle').setAttribute('aria-label',$('themeToggle').title)}
 updateThemeButton();$('themeToggle').addEventListener('click',()=>{const light=document.documentElement.dataset.theme!=='light';if(light)document.documentElement.dataset.theme='light';else delete document.documentElement.dataset.theme;document.cookie=`orbit_theme=${light?'light':'dark'}; Path=/; Max-Age=31536000; SameSite=Strict`;localStorage.setItem('orbit-theme',light?'light':'dark');updateThemeButton()});
 function actionDialog(title, {value='', mode='text', accept='Valider', cancel='Annuler'}={}) {
   const dialog=$('actionDialog'), input=$('dialogInput');
@@ -367,7 +367,7 @@ $('notifications').addEventListener('click',async()=>{
   try{const {notifications}=await request('/api/notifications');const unread=notifications.filter(item=>!item.readAt);if(!notifications.length)showToast('Aucune notification.');else{const list=unread.slice(0,8).map(item=>`• ${item.body}`).join('\n');await actionDialog(list||'Aucune notification non lue.',{mode:'notice',accept:'Fermer'});await request('/api/notifications/read',{});refreshNotificationCount()}}
   catch(error){showToast(error.message)}
 });
-async function refreshNotificationCount(){try{const {notifications}=await request('/api/notifications');const count=notifications.filter(item=>!item.readAt).length;$('notifications').textContent=count?`♧ ${count}`:'♧';}catch{}}
+async function refreshNotificationCount(){try{const {notifications}=await request('/api/notifications');const count=notifications.filter(item=>!item.readAt).length;$('notificationCount').textContent=count?String(count):'';$('notifications').setAttribute('aria-label',count?`Notifications (${count} non lues)`:'Notifications');}catch{}}
 $('manageRoles').addEventListener('click',async()=>{
   if(!server?.canManage)return;
   const action=await ask('Gestion des rôles : 1 = créer, 2 = attribuer à un membre, 3 = permissions d’un salon, 4 = journal et signalements');if(!action)return;

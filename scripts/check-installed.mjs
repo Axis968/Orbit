@@ -99,6 +99,7 @@ try {
     assert.equal(await evaluate("document.querySelectorAll('.message:not([hidden])').length"),0);
     await fill('messageSearch','');await evaluate(el('messageSearch')+".dispatchEvent(new Event('input'))");
     await fill('messageText','Brouillon persistant');await evaluate(el('messageText')+".dispatchEvent(new Event('input'))");
+    assert.ok(await evaluate("document.querySelector('#themeToggle use').getBBox().width>0"));
     await click('themeToggle');
     await evaluate("document.querySelector('.reminder-button').click()");await answer('1');
     await wait(el('toast')+".textContent==='Rappel enregistré.'");
