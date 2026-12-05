@@ -1,4 +1,10 @@
-# Orbit pour Windows
+# Orbit 3.0.0 pour Windows
+
+La préversion ajoute la vidéo, l’édition des messages et la gestion des sessions. Depuis le salon ou une conversation privée, clique sur **Rejoindre**, puis sur **Caméra** ou **Partager l’écran**. Une seule source vidéo est active à la fois. Pour partager un écran dans l’application Windows, sélectionne explicitement la fenêtre ou le moniteur dans le dialogue natif. Le son transmis vient du micro. Les contrôles vidéo sont accessibles sur chaque flux distant.
+
+Sur tes propres messages, utilise **Modifier** ou **Supprimer**. Si deux sessions modifient le même texte, Orbit signale le conflit. Dans **Style → Sessions du compte**, tu peux fermer une autre session. **Style** permet également de régler la largeur de navigation sur grand écran.
+
+L’installateur x64 est distribué en préversion non signée. Le journal des évolutions se trouve dans CHANGELOG.md.
 
 Orbit est une application Electron avec un service Node.js local et une base SQLite persistante. L’application fonctionne hors hébergement : ses comptes, communautés et messages sont enregistrés sur le PC qui l’exécute.
 

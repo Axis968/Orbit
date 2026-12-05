@@ -1,3 +1,14 @@
+# Orbit 3.0.0 · Préversion Windows
+
+- Caméras WebRTC activées à la demande dans les conversations et les salons. Choix explicite d’une fenêtre ou d’un écran dans Electron pour le partage vidéo. L’audio système reste à intégrer.
+- Modification et suppression par l’auteur avec contrôle des droits et détection des éditions concurrentes.
+- Liste et révocation des sessions depuis Style ou Ctrl+K. La révocation ferme les WebSockets de la session ciblée.
+- Nouvelle vérification des droits avant livraison des rappels et limite des événements par connexion.
+- Navigation réglable, contrôles vidéo et hiérarchie visuelle du chat révisée.
+- Hachage de mot de passe asynchrone compatible avec les anciens comptes.
+
+Le relais TURN public, les appareils physiques, le partage d’écran de bout en bout, le renouvellement des appels après déconnexion, TOTP et la distribution signée restent à valider ou à réaliser.
+
 # Orbit 2.0.0 · Préversion Windows
 
 - Palette de navigation au clavier, thème AMOLED, couleur d’accent et mode concentration.

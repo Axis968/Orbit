@@ -89,6 +89,11 @@ try {
     await click('createChannel');await answer('controle');await answer('texte');await heading('controle');
     await fill('messageText','Installation vérifiée');await evaluate(el('messageForm')+'.requestSubmit()');
     await wait(countMessage('Installation vérifiée')+'===1');
+    await fill('messageText','Brouillon de test');await evaluate(el('messageForm')+'.requestSubmit()');
+    await wait(countMessage('Brouillon de test')+'===1');
+    const action=(value,label)=>evaluate("Array.from(document.querySelectorAll('.message')).find(n=>n.querySelector('p')?.textContent==="+JSON.stringify(value)+").querySelectorAll('button') && Array.from(Array.from(document.querySelectorAll('.message')).find(n=>n.querySelector('p')?.textContent==="+JSON.stringify(value)+").querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(label)+").click()");
+    await action('Brouillon de test','Modifier');await answer('Texte corrigé');await wait(countMessage('Texte corrigé')+'===1');
+    await action('Texte corrigé','Supprimer');await wait(el('actionDialog')+'.open');await click('dialogAccept');await wait(countMessage('Texte corrigé')+'===0');
     await fill('messageSearch','inconnu');await evaluate(el('messageSearch')+".dispatchEvent(new Event('input'))");
     assert.equal(await evaluate("document.querySelectorAll('.message:not([hidden])').length"),0);
     await fill('messageSearch','');await evaluate(el('messageSearch')+".dispatchEvent(new Event('input'))");

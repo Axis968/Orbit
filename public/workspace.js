@@ -50,6 +50,11 @@
   }
   const cookie=name=>document.cookie.split('; ').find(x=>x.startsWith(name+'='))?.slice(name.length+1);
   function preference(key,value){document.cookie=key+'='+value+'; Path=/; Max-Age=31536000; SameSite=Strict'}
+  function setWidth(raw){
+    const value=Number(raw);
+    if(Number.isFinite(value)&&value>=190&&value<=350)document.documentElement.style.setProperty('--nav-width',value+'px');
+  }
+  setWidth(cookie('orbit_nav'));
   function accent(color){if(/^#[0-9a-f]{6}$/i.test(color))document.documentElement.style.setProperty('--accent',color)}
   accent(cookie('orbit_accent'));document.documentElement.classList.toggle('amoled',cookie('orbit_black')==='1');
   by('openAppearance').onclick=()=>{
@@ -58,6 +63,8 @@
       document.documentElement.dataset.theme=key==='light'?'light':'dark';document.documentElement.classList.toggle('amoled',key==='black');preference('orbit_black',key==='black'?'1':'0');preference('orbit_theme',key==='light'?'light':'dark');updateThemeButton();feedback('Thème appliqué.');
     }));
     const color=element('input'),label=element('label','Couleur d’accent');color.type='color';color.value=cookie('orbit_accent')||'#9282ff';color.oninput=()=>{accent(color.value);preference('orbit_accent',color.value)};label.append(color);
-    content.append(choices,label,button('Sessions du compte',sessions),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
+    const width=element('input'),sizing=element('label','Largeur de navigation');width.type='range';width.min=190;width.max=350;width.value=cookie('orbit_nav')||240;
+    width.oninput=()=>{setWidth(width.value);preference('orbit_nav',width.value)};sizing.append(width);
+    content.append(choices,label,sizing,button('Sessions du compte',sessions),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
   };
 })();

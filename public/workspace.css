@@ -15,3 +15,17 @@ body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 @media(prefers-reduced-motion:no-preference){#workspaceDialog[open]{animation:workspace-enter .14s ease-out}@keyframes workspace-enter{from{opacity:.5;transform:translateY(4px)}}}
 
 #voicePeers video:not([hidden]){display:block;width:min(220px,100%);aspect-ratio:16/9;object-fit:contain;background:#101117;border-radius:10px;margin-top:8px}#voicePeers:has(video:not([hidden])){max-height:34vh;overflow:auto}
+
+@media(min-width:1000px){
+  .app{grid-template-columns:64px var(--nav-width,240px) minmax(0,1fr) 196px}
+  body.orbit-focus .app{grid-template-columns:64px var(--nav-width,240px) minmax(0,1fr)}
+}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-content:center;gap:4px;padding:8px 14px}
+.workspace small{grid-column:1/-1;grid-row:1}.workspace #serverName{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center}
+.channels,.server-list,.members{overflow-y:auto;min-height:0}.channels{padding-bottom:12px}
+.chat-head h2,.auth-card h1,.welcome h1,.workspace{font-family:Inter,"Segoe UI",sans-serif}
+.chat-head h2{font-size:17px}.message-body p{font-size:14px}.byline b{font-size:13px}
+.message-actions:focus-within{opacity:1}.voice-controls{flex-wrap:wrap}
+.auth-card .logo,.mark{font-family:Georgia,serif;background:transparent;color:var(--accent);border:2px solid currentColor;border-radius:50%;transform:rotate(-18deg);font-style:italic}
+.auth-shell{background:radial-gradient(ellipse at 18% 80%,#3b3557 0%,transparent 44%),radial-gradient(ellipse at 85% 20%,#19393e 0%,transparent 42%),#101117}
+.auth-card{box-shadow:0 20px 70px #0005}.message-actions button{min-height:26px}
