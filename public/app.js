@@ -30,8 +30,15 @@ function actionDialog(title, {value='', mode='text', accept='Valider', cancel='A
   input.value=value;
   dialog.returnValue='';
   return new Promise(resolve=>{
-    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='accept'?input.value:null),{once:true});
-    $('dialogCancel').onclick=()=>dialog.close('cancel');
+    const form=dialog.querySelector('form');
+    function finish(accept){
+      const answer=accept?input.value:null;
+      form.onsubmit=null;dialog.oncancel=null;$('dialogCancel').onclick=null;
+      dialog.close();resolve(answer);
+    }
+    form.onsubmit=event=>{event.preventDefault();finish(true)};
+    dialog.oncancel=event=>{event.preventDefault();finish(false)};
+    $('dialogCancel').onclick=()=>finish(false);
     dialog.showModal();
     if(input.hidden)$('dialogAccept').focus();
     else {input.focus();input.select()}
