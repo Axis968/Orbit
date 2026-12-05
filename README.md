@@ -2,9 +2,9 @@
 
 La version distribuée est **3.0.0**. La branche de développement **3.1.0-dev.1** ajoute les fils de discussion, les pièces jointes privées, les messages vocaux, les contacts, les profils et la double authentification. La [matrice de suivi](docs/suivi-3.1.md) indique les scénarios testés et les critères de publication restants.
 
-Dans le compositeur, **Micro** démarre un message vocal. Un second clic envoie l’enregistrement, **Échap** l’annule. La limite est d’une minute. Pour les appels, règle les périphériques avant de rejoindre. Le partage d’écran sous Windows propose séparément l’audio système.
+Dans le compositeur, **Micro** démarre un message vocal. Un second clic envoie l’enregistrement, **Échap** l’annule. La limite est d’une minute. Pendant un appel, tu peux changer de microphone ou de caméra dans les réglages audio. Le partage d’écran sous Windows propose séparément l’audio système.
 
-Pour connecter un relais compatible avec les identifiants TURN temporaires, configure `ORBIT_TURN_URL` et `ORBIT_TURN_SECRET` sur le serveur Orbit et le même secret partagé sur le relais. `ORBIT_STUN_URL` est facultatif. Redémarre le serveur après modification. Les clients reçoivent des identifiants TURN valables une heure. La portée du test sans relais externe figure dans la matrice.
+Pour connecter un relais compatible avec les identifiants TURN temporaires, configure `ORBIT_TURN_URL` et `ORBIT_TURN_SECRET` sur le serveur Orbit et le même secret partagé sur le relais. `ORBIT_STUN_URL` est facultatif. Redémarre le serveur après modification. Les clients reçoivent des identifiants TURN valables une heure. Pour imposer le passage par TURN, définis `ORBIT_ICE_POLICY=relay`. La matrice décrit le test à trois clients avec coupure du relais.
 
 ## Version distribuée 3.0.0
 

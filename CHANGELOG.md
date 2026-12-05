@@ -1,3 +1,11 @@
+# Orbit 3.1.0-dev.1 · Candidat en validation
+
+- Appels WebRTC avec choix des périphériques en cours d’appel, push-to-talk, mesures réseau et récupération après interruption du relais TURN.
+- Pièces jointes privées, messages vocaux, réponses, fils, réactions, épingles, mentions et brouillons persistants.
+- Contacts, confidentialité, profils, salons privés, catégories, invitations limitées et traitement des signalements.
+- TOTP avec codes de récupération, migrations SQLite et vérification cryptographique des mises à jour lorsque la clé publique est embarquée.
+- La [matrice de validation](docs/suivi-3.1.md) répertorie les tests, les paquets et les limites du candidat.
+
 # Orbit 3.0.0 · Préversion Windows
 
 - Caméras WebRTC activées à la demande dans les conversations et les salons. Choix explicite d’une fenêtre ou d’un écran dans Electron pour le partage vidéo. L’audio système reste à intégrer.
