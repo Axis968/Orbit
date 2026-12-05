@@ -104,6 +104,18 @@ try {
     await wait(el('toast')+".textContent==='Rappel enregistré.'");
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
+    await click('openContacts');
+    await wait("document.querySelector('#workspaceContent input[aria-label]')?.placeholder==='Pseudonyme'");
+    await click('closeWorkspace');
+    await click('openHistorySearch');
+    await evaluate("document.querySelector('#workspaceContent form input').value='Installation vérifiée';document.querySelector('#workspaceContent form').requestSubmit()");
+    await wait("Array.from(document.querySelectorAll('#workspaceContent button')).some(b=>b.textContent.includes('OrbitTester · Installation vérifiée'))");
+    await evaluate("Array.from(document.querySelectorAll('#workspaceContent button')).find(b=>b.textContent.includes('OrbitTester · Installation vérifiée')).click()");
+    await wait("Array.from(document.querySelectorAll('#workspaceContent button')).some(b=>b.textContent==='Épingler')");
+    await evaluate("Array.from(document.querySelectorAll('#workspaceContent button')).find(b=>b.textContent==='Épingler').click()");
+    await wait("Array.from(document.querySelectorAll('#workspaceContent button')).some(b=>b.textContent==='Désépingler')");
+    await click('closeWorkspace');
+    console.log('PASS Installed contacts, server-side history search and pin');
     await click('openCommands');await wait("document.querySelector('.command-list').children.length>0");await click('closeWorkspace');
     await click('openNotes');await wait("document.querySelector('#workspaceContent textarea')?.disabled===false");
     await evaluate("document.querySelector('#workspaceContent textarea').value='Note Windows'");
