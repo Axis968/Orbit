@@ -73,6 +73,7 @@ function showChat(url) {
       catch { event.preventDefault(); }
     });
     const contents=mainWindow.webContents;
+    require('./permissions.cjs').configurePermissions(contents,allowedOrigin);
     contents.session.setDisplayMediaRequestHandler(async(request,complete)=>{
       const trusted=()=>!contents.isDestroyed()&&request.frame===contents.mainFrame&&new URL(contents.getURL()).origin===allowedOrigin;
       try{

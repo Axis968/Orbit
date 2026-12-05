@@ -15,6 +15,7 @@ async function wait(win,expression){
 }
 async function client(url,name){
   const win=new BrowserWindow({show:false,webPreferences:{partition:name,backgroundThrottling:false}});
+  require('../desktop/permissions.cjs').configurePermissions(win.webContents,new URL(url).origin);
   await win.loadURL(url);
   await win.webContents.executeJavaScript(`document.getElementById('authSwitch').click();
     document.getElementById('username').value=${JSON.stringify(name)};
