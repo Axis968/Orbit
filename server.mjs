@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
+import {channelPermissions} from './backend/permissions.mjs';
 import {factorMigration,factorRoutes,verifyLoginFactor} from './backend/factors.mjs';
 import {discussionMigration,discussions} from './backend/discussions.mjs';
 import {contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
@@ -217,30 +218,7 @@ function ensureDefaultCommunity(userId) {
     db.prepare("INSERT OR IGNORE INTO server_members(server_id,user_id,role,joined_at) VALUES(?,?,'member',?)").run(community.id,userId,now());
   }
 }
-function canAccessChannel(userId, channelId) {
-  const channel=db.prepare('SELECT c.id,c.name,c.server_id,c.kind,c.topic,m.role FROM channels c JOIN server_members m ON m.server_id=c.server_id WHERE c.id=? AND m.user_id=?').get(channelId,userId);
-  if(!channel)return null;
-  if(channel.role==='owner'||channel.role==='admin')return channel;
-  const roles=db.prepare('SELECT role_id FROM member_custom_roles WHERE server_id=? AND user_id=?').all(channel.server_id,userId).map(row=>row.role_id);
-  let canView=true;
-  for(const roleId of roles){
-    const row=db.prepare('SELECT permissions FROM channel_role_permissions WHERE channel_id=? AND role_id=?').get(channelId,roleId);
-    if(row){try{if(JSON.parse(row.permissions).view_channel===false)canView=false}catch{}}
-  }
-  return canView?channel:null;
-}
-function hasChannelPermission(userId,channelId,permission){
-  const channel=canAccessChannel(userId,channelId);if(!channel)return false;
-  if(channel.role==='owner'||channel.role==='admin')return true;
-  const roles=db.prepare('SELECT role_id FROM member_custom_roles WHERE server_id=? AND user_id=?').all(channel.server_id,userId).map(row=>row.role_id);
-  let allowed=permission==='send_messages';
-  for(const roleId of roles){
-    const channelOverride=db.prepare('SELECT permissions FROM channel_role_permissions WHERE channel_id=? AND role_id=?').get(channelId,roleId);
-    const serverRole=db.prepare('SELECT permissions FROM server_roles WHERE id=? AND server_id=?').get(roleId,channel.server_id);
-    for(const source of [serverRole?.permissions,channelOverride?.permissions])if(source){try{const value=JSON.parse(source)[permission];if(typeof value==='boolean')allowed=value}catch{}}
-  }
-  return allowed;
-}
+const {canAccessChannel,hasChannelPermission}=channelPermissions(db);
 function canManageServer(userId, serverId) {
   const member = db.prepare('SELECT role FROM server_members WHERE server_id=? AND user_id=?').get(serverId,userId);
   return !!member && (member.role === 'owner' || member.role === 'admin');
