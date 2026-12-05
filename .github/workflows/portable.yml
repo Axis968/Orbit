@@ -1,4 +1,4 @@
-name: Validate Linux and macOS packages
+name: Validate Linux AppImage
 on:
   push:
     paths: [package.json, package-lock.json, server.mjs, 'public/**', 'backend/**', 'desktop/**', 'build/**', 'test/**', .github/workflows/portable.yml, scripts/check-installed.mjs]
@@ -10,15 +10,7 @@ permissions:
   contents: read
 jobs:
   portable:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            kind: linux
-          - os: macos-26
-            kind: mac
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,7 +20,6 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build and verify Linux AppImage
-        if: matrix.kind == 'linux'
         run: |
           set -eu
           npx --no-install electron-builder --linux AppImage --x64 --publish never
@@ -47,27 +38,7 @@ jobs:
             done'
           mkdir -p portable
           cp "$app" portable/
-      - name: Build and verify macOS archive
-        if: matrix.kind == 'mac'
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          set -eu
-          npx --no-install electron-builder --mac zip --arm64 --publish never
-          archive=$(find release -name '*.zip' | head -1)
-          ditto -x -k "$archive" "$RUNNER_TEMP/orbit-installed"
-          for phase in --fresh --restart; do
-            "$RUNNER_TEMP/orbit-installed/Orbit.app/Contents/MacOS/Orbit" --user-data-dir="$RUNNER_TEMP/qa-profile" --remote-debugging-port=9323 &
-            pid=$!
-            trap "kill $pid 2>/dev/null || true" EXIT
-            node scripts/check-installed.mjs "$phase"
-            kill -TERM "$pid"
-            wait "$pid" || true
-            trap - EXIT
-          done
-          mkdir -p portable
-          cp "$archive" portable/
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-${{ matrix.kind }}
+          name: Orbit-linux
           path: portable/*

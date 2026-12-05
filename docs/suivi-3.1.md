@@ -106,19 +106,19 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 
 - I — [tests du serveur, de SQLite, des médias, des conversations et des facteurs](https://github.com/Axis968/Orbit/actions/runs/47520800552). Exécuter `npm ci` puis `npm test` avec Node 22.
 - V — [appel à trois clients Electron avec périphériques virtuels](https://github.com/Axis968/Orbit/actions/runs/47520362967). Le test mesure le PCM reçu, décode des images vidéo et lit un message vocal envoyé au second client.
-- P — [installation Windows](https://github.com/Axis968/Orbit/actions/runs/47520307164) et [extraction Linux et macOS sur une révision antérieure](https://github.com/Axis968/Orbit/actions/runs/47518178292). Création de compte, messagerie et restauration du brouillon au redémarrage. Le test Linux extrait l’AppImage. Le ZIP macOS est testé sur Apple Silicon.
+- P — [installateur Windows x64](https://github.com/Axis968/Orbit/actions/runs/47521037579) et [AppImage Linux x64](https://github.com/Axis968/Orbit/actions/runs/47521037470/job/145677230510). Parcours sur profil neuf puis redémarrage. Sous Linux, exécution de l’AppImage extraite.
 - B — `node scripts/bench-permissions.mjs`, SQLite en mémoire, médiane de sept séries de cent contrôles. Sur le poste de développement, pour 0, 8 et 32 rôles, Orbit 3.0 mesurait respectivement 6,25 / 31,21 / 105,37 ms. Le candidat mesurait 4,39 / 4,70 / 7,48 ms. Ces mesures concernent uniquement la vérification d’un droit d’écriture.
 
 - [Comparaison après chargement différé du chat](https://github.com/Axis968/Orbit/actions/runs/47520710057). Cinq profils neufs par révision sur le même runner Linux. La médiane jusqu’à la fenêtre de connexion passe de 163,12 à 162,74 ms et le nombre de ressources de 6 à 4. Le service seul passe de 82,69 à 91,19 ms. Cette mesure exclut le lancement du processus Electron.
 
 ## Critères de publication
 
-Les trois paquets doivent passer les tests sur la révision retenue. La validation matérielle du son système, le passage entre deux NAT indépendants et les fonctions ouvertes ci-dessus restent à traiter. Les workflows de développement produisent des artefacts sans créer de release.
+Les paquets Windows x64 et Linux x64 doivent passer les tests sur la révision retenue. La validation matérielle du son système, le passage entre deux NAT indépendants et les fonctions ouvertes ci-dessus restent à traiter. Les workflows de développement produisent des artefacts sans créer de release.
 
 ## Activer le canal de mise à jour
 
 Le paquet lit une clé publique Ed25519 SPKI au format PEM dans `desktop/release-public.pem`. Fournir cette clé **avant la compilation du client**. Garder la clé privée hors du dépôt et du paquet. Sans la clé publique embarquée, le client ne contacte pas le canal de mise à jour.
 
-Après validation des trois paquets, le responsable renseigne `ORBIT_SIGNING_KEY_FILE` avec le chemin du fichier privé puis exécute `node scripts/sign-update.mjs VERSION DOSSIER win32-x64=INSTALLATEUR linux-x64=APPIMAGE darwin-arm64=ZIP`. Utiliser un dossier de sortie neuf. Publier les trois paquets et les fichiers `orbit-update.json` et `orbit-update.sig` dans la même release GitHub stable, avec le tag `vVERSION`. Les fichiers doivent conserver leurs noms.
+Après validation des deux paquets, le responsable renseigne `ORBIT_SIGNING_KEY_FILE` avec le chemin du fichier privé puis exécute `node scripts/sign-update.mjs VERSION DOSSIER win32-x64=INSTALLATEUR linux-x64=APPIMAGE`. Utiliser un dossier de sortie neuf. Publier les deux paquets et les fichiers `orbit-update.json` et `orbit-update.sig` dans la même release GitHub stable, avec le tag `vVERSION`. Les fichiers doivent conserver leurs noms.
 
-Au démarrage, le client vérifie la signature avec sa clé embarquée, la version, la plateforme, la longueur et le SHA-256. L’utilisateur confirme le téléchargement puis l’ouverture de l’installateur Windows ou l’affichage du paquet Linux/macOS. La signature de ce manifeste et la signature native de l’application nécessitent des clés distinctes.
+Au démarrage, le client vérifie la signature avec sa clé embarquée, la version, la plateforme, la longueur et le SHA-256. L’utilisateur confirme le téléchargement puis l’ouverture de l’installateur Windows ou l’affichage du paquet Linux. La signature de ce manifeste et la signature native de l’application nécessitent des clés distinctes.
