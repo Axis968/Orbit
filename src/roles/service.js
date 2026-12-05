@@ -1,17 +1,28 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { P, ALL_PERMISSIONS, DEFAULT_MEMBER_PERMISSIONS, memberHighestPosition } = require('../permissions');
+const { P, ALL_PERMISSIONS, memberHighestPosition } = require('../permissions');
 const { resolveServerPermissions } = require('../servers/resolve');
 
 /**
  * Role service: create / edit / delete / assign, with strict hierarchy
  * enforcement. The default (Member) role cannot be deleted and is assigned
  * automatically on join. Every authorization is server-side.
+ *
+ * Rules:
+ *  - A role may only grant permission bits its creator personally holds
+ *    (checked per-bit, not as a whole set).
+ *  - Non-owners may only create/edit/assign roles strictly BELOW their own
+ *    highest role position. The owner bypasses the hierarchy.
  */
 
 const COLOR_RE = /^#[0-9a-f]{6}$/;
 const MAX_ROLE_NAME = 64;
+const MAX_POSITION = 1000;
+
+// Bits that are dangerous to delegate: they enable further escalation.
+const DANGEROUS =
+  P.MANAGE_ROLES | P.BAN_MEMBERS | P.MANAGE_SERVER | P.MANAGE_SERVER_SETTINGS;
 
 function newId() {
   return crypto.randomUUID();
@@ -24,7 +35,7 @@ function publicRole(row) {
     name: row.name,
     color: row.color,
     position: row.position,
-    permissions: row.permissions.toString(),
+    permissions: BigInt(row.permissions).toString(),
     is_default: Boolean(row.is_default),
     created_at: row.created_at,
   };
@@ -42,9 +53,18 @@ function parsePermBits(value) {
   }
 }
 
+/**
+ * Per-bit escalation check: every dangerous bit in `bits` must be present
+ * in the actor's own permissions. Returns true when the grant is safe.
+ */
+function canGrant(actorPerms, bits) {
+  return ((bits & DANGEROUS) & ~BigInt(actorPerms)) === 0n;
+}
+
 function createRole(db, { serverId, userId, name, color, permissions, position }) {
+  const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(serverId);
+  if (!server) return { error: 'not_found' };
   const perms = resolveServerPermissions(db, serverId, userId);
-  if (perms === 0n) return { error: 'not_found' };
   if (!(perms & P.MANAGE_ROLES)) return { error: 'forbidden' };
   const trimmed = String(name || '').trim().slice(0, MAX_ROLE_NAME);
   if (!trimmed) return { error: 'invalid_name' };
@@ -52,15 +72,20 @@ function createRole(db, { serverId, userId, name, color, permissions, position }
   if (!COLOR_RE.test(col)) return { error: 'invalid_color' };
   const bits = parsePermBits(permissions);
   if (bits === null) return { error: 'invalid_permissions' };
-  // A role can never grant MANAGE_ROLES, BAN_MEMBERS or MANAGE_SERVER unless
-  // the creator personally holds those permissions.
-  const dangerous = P.MANAGE_ROLES | P.BAN_MEMBERS | P.MANAGE_SERVER | P.MANAGE_SERVER_SETTINGS;
-  if ((bits & dangerous) !== 0n && (perms & dangerous) !== (bits & dangerous)) {
-    return { error: 'cannot_grant_above_self' };
+  if (!canGrant(perms, bits)) return { error: 'cannot_grant_above_self' };
+
+  const isOwner = server.owner_id === userId;
+  let pos;
+  if (isOwner) {
+    pos = Number.isInteger(position) ? Math.min(Math.max(position, 0), MAX_POSITION) : 0;
+  } else {
+    const cap = memberHighestPosition(db, serverId, userId);
+    // Non-owners: strictly below their own highest role.
+    pos = Number.isInteger(position)
+      ? Math.min(Math.max(position, 0), Math.max(cap - 1, 0))
+      : Math.max(cap - 1, 0);
   }
-  // New roles start strictly below the creator's highest role.
-  const cap = memberHighestPosition(db, serverId, userId);
-  const pos = Number.isInteger(position) ? Math.min(position, cap) : Math.max(cap - 1, 0);
+
   const id = newId();
   const now = Date.now();
   const tx = db.transaction(() => {
@@ -81,6 +106,7 @@ function updateRole(db, { serverId, roleId, userId, patch }) {
   const role = getRole(db, roleId);
   if (!role || role.server_id !== serverId) return { error: 'not_found' };
   const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(serverId);
+  if (!server) return { error: 'not_found' };
   const perms = resolveServerPermissions(db, serverId, userId);
   if (!(perms & P.MANAGE_ROLES)) return { error: 'forbidden' };
   const isOwner = server.owner_id === userId;
@@ -103,7 +129,7 @@ function updateRole(db, { serverId, roleId, userId, patch }) {
     params.push(col);
   }
   if ('position' in patch) {
-    if (!Number.isInteger(patch.position) || patch.position < 0 || patch.position > 1000) {
+    if (!Number.isInteger(patch.position) || patch.position < 0 || patch.position > MAX_POSITION) {
       return { error: 'invalid_position' };
     }
     if (!isOwner && patch.position >= actorPos) return { error: 'hierarchy' };
@@ -113,10 +139,7 @@ function updateRole(db, { serverId, roleId, userId, patch }) {
   if ('permissions' in patch) {
     const bits = parsePermBits(patch.permissions);
     if (bits === null) return { error: 'invalid_permissions' };
-    const dangerous = P.MANAGE_ROLES | P.BAN_MEMBERS | P.MANAGE_SERVER | P.MANAGE_SERVER_SETTINGS;
-    if (!isOwner && (bits & dangerous) !== 0n && (perms & dangerous) !== (bits & dangerous)) {
-      return { error: 'cannot_grant_above_self' };
-    }
+    if (!canGrant(perms, bits)) return { error: 'cannot_grant_above_self' };
     updates.push('permissions = ?');
     params.push(bits.toString());
   }
@@ -129,13 +152,17 @@ function updateRole(db, { serverId, roleId, userId, patch }) {
 function deleteRole(db, { serverId, roleId, userId }) {
   const role = getRole(db, roleId);
   if (!role || role.server_id !== serverId) return { error: 'not_found' };
+  if (role.is_default === 1) return { error: 'cannot_delete_default' };
   const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(serverId);
+  if (!server) return { error: 'not_found' };
   const perms = resolveServerPermissions(db, serverId, userId);
   if (!(perms & P.MANAGE_ROLES)) return { error: 'forbidden' };
-  if (server.owner_id !== userId && (role.position >= memberHighestPosition(db, serverId, userId) || role.is_default === 1)) {
+  if (
+    server.owner_id !== userId &&
+    (role.position >= memberHighestPosition(db, serverId, userId) || role.is_default === 1)
+  ) {
     return { error: 'hierarchy' };
   }
-  if (role.is_default === 1) return { error: 'cannot_delete_default' };
   const now = Date.now();
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM roles WHERE id = ?').run(roleId);
@@ -166,6 +193,7 @@ function assignRole(db, { serverId, roleId, targetUserId, userId }) {
   const role = getRole(db, roleId);
   if (!role || role.server_id !== serverId) return { error: 'not_found' };
   const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(serverId);
+  if (!server) return { error: 'not_found' };
   const perms = resolveServerPermissions(db, serverId, userId);
   if (!(perms & P.MANAGE_ROLES)) return { error: 'forbidden' };
   const target = db
@@ -176,7 +204,6 @@ function assignRole(db, { serverId, roleId, targetUserId, userId }) {
   if (!isOwner) {
     const actorPos = memberHighestPosition(db, serverId, userId);
     if (role.position >= actorPos) return { error: 'hierarchy' };
-    // Cannot assign a role at/above your own position, and cannot touch the owner.
     if (targetUserId === server.owner_id) return { error: 'cannot_target_owner' };
   }
   const now = Date.now();
@@ -190,6 +217,7 @@ function removeRole(db, { serverId, roleId, targetUserId, userId }) {
   const role = getRole(db, roleId);
   if (!role || role.server_id !== serverId) return { error: 'not_found' };
   const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(serverId);
+  if (!server) return { error: 'not_found' };
   const perms = resolveServerPermissions(db, serverId, userId);
   if (!(perms & P.MANAGE_ROLES)) return { error: 'forbidden' };
   const isOwner = server.owner_id === userId;
