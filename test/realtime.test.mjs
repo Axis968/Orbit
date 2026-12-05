@@ -168,3 +168,23 @@ test('private notebook revisions, community tasks and resource isolation',async 
   assert.equal((await call(tasks+'/'+created.data.id,owner,'PUT',{done:true})).response.status,200);
   assert.equal((await call(tasks,owner)).data.tasks[0].done,1);
 });
+
+test('session inventory is private and revocation closes the target socket',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'orbit-sessions-'));
+  const running=await startServer(dir);
+  t.after(async()=>{await stopServer(running.child);await rm(dir,{recursive:true,force:true})});
+  const auth=async(path,name)=>(await api(running.url,path,{method:'POST',body:{username:name,password:'OrbitPassword2026!'}})).cookie;
+  const first=await auth('/api/register','SessionOwner'), second=await auth('/api/login','SessionOwner'), outsider=await auth('/api/register','SessionGuest');
+  const list=cookie=>api(running.url,'/api/sessions',{cookie});
+  const sessions=(await list(first)).data.sessions;
+  assert.equal(sessions.length,2);
+  const target=sessions.find(session=>!session.current);
+  const revoke=cookie=>api(running.url,'/api/sessions',{cookie,method:'DELETE',body:{id:target.id}});
+  assert.equal((await revoke(outsider)).response.status,404);
+  const socket=await wsConnect(running.url,second);t.after(()=>socket.close());
+  const closed=once(socket,'close');
+  assert.equal((await revoke(first)).response.status,200);
+  assert.equal((await closed)[0],4001);
+  assert.equal((await list(second)).response.status,401);
+  assert.equal((await list(first)).data.sessions.length,1);
+});

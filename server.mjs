@@ -351,6 +351,21 @@ async function api(req, res, url) {
     const token = makeSession(user.id);
     return json(res,200,{user:{id:user.id,username:user.username}},{'Set-Cookie':sessionCookie(token)});
   }
+  if(path==='/api/sessions' && ['GET','DELETE'].includes(req.method)){
+    const user=currentUser(req);
+    if(!user)return json(res,401,{error:'Connexion requise.'});
+    const current=hashToken(cookies(req).orbit_session);
+    const rows=db.prepare('SELECT token_hash,expires_at FROM sessions WHERE user_id=? AND expires_at>? ORDER BY expires_at DESC').all(user.id,now());
+    const publicId=row=>hashToken('session:'+row.token_hash);
+    if(req.method==='GET')return json(res,200,{sessions:rows.map(row=>({id:publicId(row),expiresAt:row.expires_at,current:row.token_hash===current}))});
+    const {id}=await body(req);
+    const target=rows.find(row=>publicId(row)===id);
+    if(!target)return json(res,404,{error:'Session introuvable.'});
+    if(target.token_hash===current)return json(res,409,{error:'Utilise Déconnexion pour fermer cette session.'});
+    db.prepare('DELETE FROM sessions WHERE token_hash=? AND user_id=?').run(target.token_hash,user.id);
+    closeSessions(ws=>ws.sessionHash===target.token_hash);
+    return json(res,200,{ok:true});
+  }
   if (path === '/api/logout' && req.method === 'POST') {
     const token = cookies(req).orbit_session;
     if (token) {
@@ -666,7 +681,10 @@ function voiceEvent(ws,data) {
 wss.on('connection',ws=>{
   ws.voiceId=randomUUID();ws.once('close',()=>leaveVoice(ws));
   ws.send(JSON.stringify({type:'ready'}));
+  let remaining=160,windowEnds=now()+10000;
   ws.on('message',raw=>{
+    if(now()>=windowEnds){remaining=160;windowEnds=now()+10000}
+    if(--remaining<0){ws.close(1008,'Event limit');return}
     let data;try{data=JSON.parse(raw.toString())}catch{return}
     if(!data||typeof data!=='object'||Array.isArray(data))return;
     if(typeof data.type==='string'&&data.type.startsWith('voice-')){voiceEvent(ws,data);return}
@@ -693,11 +711,12 @@ const heartbeat=setInterval(()=>{
   }
 },30000).unref();
 const reminderTimer=setInterval(()=>{
-  const due=db.prepare('SELECT r.id,r.user_id,r.message_id,m.body FROM reminders r JOIN messages m ON m.id=r.message_id WHERE r.delivered_at IS NULL AND r.remind_at<=? ORDER BY r.remind_at LIMIT 50').all(now());
+  const due=db.prepare('SELECT r.id,r.user_id,r.message_id,m.body,m.channel_id,m.conversation_id FROM reminders r JOIN messages m ON m.id=r.message_id WHERE r.delivered_at IS NULL AND r.remind_at<=? ORDER BY r.remind_at LIMIT 50').all(now());
   for(const reminder of due){
     const createdAt=now(),id=randomUUID(),bodyText=`Rappel : ${reminder.body}`;
     const changed=db.prepare('UPDATE reminders SET delivered_at=? WHERE id=? AND delivered_at IS NULL').run(createdAt,reminder.id);
     if(!changed.changes)continue;
+    if(reminder.channel_id?!canAccessChannel(reminder.user_id,reminder.channel_id):!canAccessConversation(reminder.user_id,reminder.conversation_id))continue;
     db.prepare('INSERT INTO user_notifications(id,user_id,kind,body,message_id,created_at) VALUES(?,?,?,?,?,?)').run(id,reminder.user_id,'reminder',bodyText,reminder.message_id,createdAt);
     sendToUser(reminder.user_id,{type:'notification',notification:{id,kind:'reminder',body:bodyText,messageId:reminder.message_id,createdAt}});
   }
