@@ -72,14 +72,41 @@
       }catch(error){feedback(error.message)}
     };query.focus();
   };
-  window.openMemberProfile=async(username)=>{
+  window.openAdmin=async(id)=>{
+    open('Administration');const area=element('section'),search=element('input'),form=element('form'),list=element('div');
+    search.type='search';search.placeholder='Rechercher dans le journal';search.setAttribute('aria-label',search.placeholder);
+    form.append(search,element('button','Rechercher'));area.append(form,list);content.append(area);
+    const url='/api/admin?server='+encodeURIComponent(id);let revision=0;
+    async function redraw(){
+      const current=++revision;feedback('Chargement…');
+      try{
+        const {audit,reports}=await request(url+'&q='+encodeURIComponent(search.value));
+        if(!area.isConnected||current!==revision)return;
+        list.replaceChildren(element('h3','Signalements ouverts'));feedback('');
+        if(!reports.length)list.append(element('p','Aucun signalement ouvert.'));
+        for(const report of reports){const row=element('p',report.username+' · '+report.reason+' ');row.append(button('Marquer comme traité',async()=>{await request(url,{action:'resolve',id:report.id});await redraw()}));list.append(row)}
+        list.append(element('h3','Journal de la communauté'));
+        if(!audit.length)list.append(element('p','Aucun événement correspondant.'));
+        for(const event of audit)list.append(element('p',new Date(event.created).toLocaleString()+' · '+event.action+' · '+event.detail));
+      }catch(error){if(area.isConnected)feedback(error.message)}
+    }
+    form.onsubmit=e=>{e.preventDefault();redraw()};await redraw();
+  };
+  window.openMemberProfile=async(username,serverId)=>{
     open('Profil');const card=element('section');content.append(card);feedback('Chargement…');
     try{
       const data=await request('/api/profile?username='+encodeURIComponent(username));
       if(!card.isConnected)return;feedback('');
       card.className='orbit-card banner-'+data.banner;
       card.append(element('h2',data.username));
-      if(!data.own){card.append(element('p',data.status),element('p',data.bio));return}
+      if(!data.own){
+        card.append(element('p',data.status),element('p',data.bio));
+        if(serverId)card.append(button('Signaler à la modération',async()=>{
+          const reason=element('textarea');reason.maxLength=500;reason.setAttribute('aria-label','Motif du signalement');card.replaceChildren(reason,button('Transmettre le signalement',async()=>{
+            await request('/api/admin?server='+encodeURIComponent(serverId),{action:'report',username,reason:reason.value});card.replaceChildren(element('p','Signalement transmis à la modération.'));
+          }));reason.focus();
+        }));return;
+      }
       const field=(title,control)=>{const label=element('label',title);label.append(control);card.append(label);return control};
       const bio=field('Biographie',element('textarea'));bio.maxLength=320;bio.value=data.bio;
       const status=field('Statut',element('input'));status.maxLength=80;status.value=data.status;
