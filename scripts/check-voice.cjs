@@ -55,6 +55,14 @@ app.whenReady().then(async()=>{
   await a.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keyup',{code:'ControlRight'}));document.getElementById('voicePtt').click()");
   for(const win of [a,b])await win.webContents.executeJavaScript("document.getElementById('voiceCamera').click()",true);
   for(const win of [a,b])await wait(win,"(()=>{const v=document.querySelector('#voicePeers video');return v&&!v.hidden&&v.videoWidth>0&&v.getVideoPlaybackQuality().totalVideoFrames>2})()");
+  for(const [id,message] of [['voiceInput','Microphone sélectionné'],['voiceVideoInput','Caméra sélectionnée']]){
+    await a.webContents.executeJavaScript(`(()=>{const s=document.getElementById('${id}');s.selectedIndex=s.selectedIndex===1?0:1;s.dispatchEvent(new Event('change'))})()`,true);
+    await wait(a,"document.getElementById('voiceStatus').textContent==="+JSON.stringify(message));
+  }
+  await b.webContents.executeJavaScript("window.beforeSwapFrames=document.querySelector('#voicePeers video').getVideoPlaybackQuality().totalVideoFrames");
+  await wait(b,"document.querySelector('#voicePeers video').getVideoPlaybackQuality().totalVideoFrames>beforeSwapFrames+2");
+  await wait(b,"(()=>{const samples=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(samples);return samples.some(n=>Math.abs(n)>.002)})()");
+  console.log('PASS switched live inputs with remote PCM and video continuity');
   await a.webContents.executeJavaScript("document.getElementById('voiceCamera').click()");
   await wait(b,"document.querySelector('#voicePeers video').hidden");
   console.log('PASS remote video frames decoded in both directions and camera stopped');

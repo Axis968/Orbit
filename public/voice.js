@@ -42,13 +42,52 @@ const OrbitVoice=(()=>{
   }
   function send(data){const ws=socket();if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
   function status(text){el('voiceStatus').textContent=text}
+  let switching=null;
+  async function switchDevice(kind){
+    const mic=kind==='audio', select=el(mic?'voiceInput':'voiceVideoInput');
+    const old=mic?stream?.getAudioTracks()[0]:sourceKind==='camera'&&camera;
+    if(!old||switching)return;
+    const session=generation,previous=old.getSettings().deviceId;
+    switching=kind;buttons();
+    let next;
+    try{
+      const constraints=mic?{audio:{...deviceChoice(select.id),echoCancellation:true,noiseSuppression:el('voiceNoise').checked}}:
+        {video:{...deviceChoice(select.id),width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}}};
+      const capture=await navigator.mediaDevices.getUserMedia(constraints);
+      next=capture.getTracks()[0];
+      if(session!==generation){next.stop();return}
+      if(mic){stream.removeTrack(old);stream.addTrack(next);applyMic()}else camera=next;
+      const swaps=Array.from(peers.values(),peer=>{
+        const sender=mic?peer.pc.getSenders().find(item=>item.track===old):peer.videoSender;
+        return sender?.replaceTrack(next);
+      });
+      const results=await Promise.allSettled(swaps);
+      if(session!==generation){old.stop();next.stop();return}
+      if(results.some(item=>item.status==='rejected'))throw Error();
+      old.onended=null;old.stop();
+      next.onended=()=>{if(mic){reset();status('Microphone déconnecté.')}else if(camera===next)toggleCamera()};
+      status(mic?'Microphone sélectionné':'Caméra sélectionnée');
+    }catch{
+      if(session===generation){
+        if(next){
+          if(mic){stream.removeTrack(next);stream.addTrack(old);applyMic()}else camera=old;
+          const restore=[...peers.values()].flatMap(peer=>peer.pc.getSenders().filter(item=>item.track===next).map(item=>item.replaceTrack(old)));
+          const results=await Promise.allSettled(restore);
+          if(results.some(item=>item.status==='rejected')&&session===generation)reset();
+        }
+        select.value=[...select.options].some(item=>item.value===previous)?previous:'';
+        status('Changement de périphérique impossible.');
+      }
+      next?.stop();
+    }finally{if(session===generation){switching=null;buttons()}}
+  }
   function buttons(){
-    el('voiceInput').disabled=joining||!!stream;el('voiceVideoInput').disabled=cameraBusy||!!camera;
+    el('voiceInput').disabled=joining||!!switching;el('voiceVideoInput').disabled=cameraBusy||!!switching;
     el('voiceScreen').hidden=!stream||!navigator.mediaDevices?.getDisplayMedia;
     el('voiceScreen').textContent=camera&&sourceKind==='screen'?'Arrêter le partage':'Partager l’écran';
-    el('voiceScreen').disabled=cameraBusy||!!camera&&sourceKind!=='screen';
+    el('voiceScreen').disabled=cameraBusy||!!switching||!!camera&&sourceKind!=='screen';
     el('voiceCamera').hidden=!stream;
-    el('voiceCamera').disabled=cameraBusy||!!camera&&sourceKind==='screen';
+    el('voiceCamera').disabled=cameraBusy||!!switching||!!camera&&sourceKind==='screen';
     el('voiceCamera').textContent=camera&&sourceKind==='camera'?'Arrêter la caméra':'Caméra';
     el('voiceBar').hidden=!channelId;el('voiceStage').hidden=!stream||!document.fullscreenEnabled;
     el('voiceJoin').hidden=!!stream;el('voiceJoin').disabled=joining;
@@ -58,7 +97,7 @@ const OrbitVoice=(()=>{
   function remove(id){const peer=peers.get(id);if(!peer)return;peers.delete(id);clearTimeout(peer.retryTimer);peer.pc.close();peer.audio.srcObject=null;peer.system.srcObject=null;peer.video.srcObject=null;peer.label.remove()}
   function reset(){
     if(document.fullscreenElement===el('voiceBar'))document.exitFullscreen().catch(()=>{});
-    clearInterval(statsTimer);statsTimer=null;reconnect=false;muted=false;held=false;generation++;cameraBusy=false;camera?.stop();camera=null;screenAudio?.stop();screenAudio=null;
+    clearInterval(statsTimer);statsTimer=null;reconnect=false;muted=false;held=false;generation++;switching=null;cameraBusy=false;camera?.stop();camera=null;screenAudio?.stop();screenAudio=null;
     if(stream)send({type:'voice-leave'});
     for(const id of peers.keys())remove(id);
     stream?.getTracks().forEach(track=>track.stop());stream=null;joining=false;buttons();status('Micro désactivé');
@@ -171,6 +210,8 @@ const OrbitVoice=(()=>{
     el('callOptions').ontoggle=()=>{if(el('callOptions').open)listDevices()};
     navigator.mediaDevices?.addEventListener('devicechange',listDevices);
     el('voiceOutput').onchange=()=>Promise.all([...peers.values()].flatMap(peer=>[routeAudio(peer.audio),routeAudio(peer.system)])).catch(()=>status('Impossible de sélectionner cette sortie.'));
+    el('voiceInput').onchange=()=>switchDevice('audio');
+    el('voiceVideoInput').onchange=()=>switchDevice('video');
     const release=()=>{held=false;applyMic()};
     el('voicePtt').onchange=release;
     document.addEventListener('keydown',event=>{
