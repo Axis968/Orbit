@@ -16,9 +16,9 @@ const OrbitVoice=(()=>{
   async function stats(peer){
     try{
       const report=await peer.pc.getStats();
-      const transport=[...report.values()].find(x=>x.type==='transport'&&x.selectedCandidatePairId);
-      const pair=transport&&report.get(transport.selectedCandidatePairId);
-      peer.stats.textContent=Number.isFinite(pair?.currentRoundTripTime)?Math.round(pair.currentRoundTripTime*1000)+' ms':'';
+      const result=summarizeCall(report,peer.sample);
+      peer.sample=result.sample;peer.stats.textContent=result.details;
+      peer.label.classList.toggle('speaking',result.speaking);
     }catch{peer.stats.textContent=''}
   }
   function deviceChoice(id){
@@ -50,13 +50,14 @@ const OrbitVoice=(()=>{
     el('voiceCamera').hidden=!stream;
     el('voiceCamera').disabled=cameraBusy||!!camera&&sourceKind==='screen';
     el('voiceCamera').textContent=camera&&sourceKind==='camera'?'Arrêter la caméra':'Caméra';
-    el('voiceBar').hidden=!channelId;
+    el('voiceBar').hidden=!channelId;el('voiceStage').hidden=!stream||!document.fullscreenEnabled;
     el('voiceJoin').hidden=!!stream;el('voiceJoin').disabled=joining;
     el('voiceLeave').hidden=!stream&&!reconnect&&!joining;el('voiceMute').hidden=!stream;
     el('voiceMute').textContent=!muted?'Couper le micro':'Activer le micro';
   }
   function remove(id){const peer=peers.get(id);if(!peer)return;peers.delete(id);clearTimeout(peer.retryTimer);peer.pc.close();peer.audio.srcObject=null;peer.system.srcObject=null;peer.video.srcObject=null;peer.label.remove()}
   function reset(){
+    if(document.fullscreenElement===el('voiceBar'))document.exitFullscreen().catch(()=>{});
     clearInterval(statsTimer);statsTimer=null;reconnect=false;muted=false;held=false;generation++;cameraBusy=false;camera?.stop();camera=null;screenAudio?.stop();screenAudio=null;
     if(stream)send({type:'voice-leave'});
     for(const id of peers.keys())remove(id);
@@ -102,7 +103,7 @@ const OrbitVoice=(()=>{
     const volume=document.createElement('input');volume.type='range';volume.min=0;volume.max=100;volume.value=100;volume.setAttribute('aria-label','Volume de '+member.name);volume.oninput=()=>{audio.volume=Number(volume.value)/100};label.append(volume);
     const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.controls=true;video.hidden=!member.camera;label.append(video);
     const system=document.createElement('audio');system.autoplay=true;label.append(system);routeAudio(system).catch(()=>status('Sortie audio indisponible.'));volume.oninput=()=>{audio.volume=system.volume=Number(volume.value)/100};
-    const peer={pc,audio,system,label,video,pending:[],chain:Promise.resolve()};peer.stats=document.createElement('small');peer.stats.setAttribute('aria-label','Latence aller-retour');label.append(peer.stats);peers.set(member.id,peer);
+    const peer={pc,audio,system,label,video,pending:[],chain:Promise.resolve()};peer.stats=document.createElement('small');peer.stats.setAttribute('aria-label','Statistiques réseau');label.append(peer.stats);peers.set(member.id,peer);
     for(const track of stream.getTracks())pc.addTrack(track,stream);
     if(offerer){peer.videoSender=pc.addTransceiver(camera||'video',{direction:'sendrecv'}).sender;peer.screenSender=pc.addTransceiver(screenAudio||'audio',{direction:'sendrecv'}).sender}
     pc.onicecandidate=event=>{if(event.candidate)send({type:'voice-signal',to:member.id,signal:event.candidate.toJSON()})};
@@ -184,6 +185,8 @@ const OrbitVoice=(()=>{
     };
     el('voiceScreen').onclick=()=>toggleCamera('screen');
     el('voiceCamera').onclick=()=>toggleCamera('camera');
+    document.addEventListener('fullscreenchange',()=>el('voiceStage').setAttribute('aria-pressed',String(document.fullscreenElement===el('voiceBar'))));
+    el('voiceStage').onclick=async()=>{try{if(document.fullscreenElement===el('voiceBar'))await document.exitFullscreen();else await el('voiceBar').requestFullscreen()}catch{status('La vue plein écran est indisponible.')}};
     socket=getSocket;buttons();el('voiceJoin').onclick=join;el('voiceLeave').onclick=reset;
     el('voiceMute').onclick=()=>{const track=stream?.getAudioTracks()[0];if(track){muted=!muted;applyMic();buttons();status(!muted?'Micro connecté':'Micro coupé')}};
   }
