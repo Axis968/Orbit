@@ -60,6 +60,7 @@ async function enterApp(user){
   try{await loadServers();await loadConversations();await refreshNotificationCount()}catch(error){showToast(error.message)}connectSocket();
 }
 async function exitApp(expired=false){
+  clearTimeout(unreadTimer);clearTimeout(readTimer);unreadVersion++;unreadCounts={};
   cancelClip();
   clearTyping();
   OrbitVoice.reset();
@@ -85,20 +86,41 @@ function selectServer(item){
   server=item;channel=null;activeConversation=null;$('serverName').textContent=item.name;$('welcomeTitle').textContent=`Bienvenue dans ${item.name}`;renderServers();renderConversations();renderChannels();loadMembers();
   $('messageText').value='';const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
 }
+let unreadCounts={},unreadTimer,unreadVersion=0,readTimer;
+function scheduleUnread(){
+  clearTimeout(unreadTimer);const version=++unreadVersion,user=activeUser;
+  if(!user)return;
+  unreadTimer=setTimeout(async()=>{try{const result=await request('/api/unread');if(version===unreadVersion&&activeUser===user){unreadCounts=result.unread;renderChannels();renderConversations()}}catch(error){if(activeUser===user)showToast(error.message)}},180);
+}
+function acknowledge(){
+  clearTimeout(readTimer);
+  const room=currentRoom(),last=$('messages').querySelector('.message:last-child')?.dataset.id,user=activeUser;
+  const box=$('messages');
+  if(!room||!last||document.hidden||browsingHistory||box.scrollHeight-box.scrollTop-box.clientHeight>100)return;
+  readTimer=setTimeout(async()=>{try{if(activeUser!==user||document.hidden||JSON.stringify(room)!==JSON.stringify(currentRoom()))return;
+    await request('/api/unread',{...room,last},'PUT');scheduleUnread()
+  }catch(error){if(activeUser===user)showToast(error.message)}},180);
+}
+$('messages').addEventListener('scroll',acknowledge,{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){acknowledge();scheduleUnread()}});
+function appendUnread(button,key){
+  const count=unreadCounts[key];if(!count)return;
+  const badge=document.createElement('small');badge.className='unread-count';badge.textContent=String(count);badge.setAttribute('aria-label',count+' messages non lus');button.append(badge);
+}
 function renderChannels(){
   const list=$('channelList');list.replaceChildren();
   const groups=new Map();
   for(const item of server?.channels||[]){const key=item.category||'';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
   for(const [category,items] of groups){
     if(category){const title=document.createElement('h3');title.className='section-label';title.textContent=category;list.append(title)}
-    for(const item of items){const button=document.createElement('button');button.className='channel'+(item.id===channel?.id?' active':'');button.dataset.channelId=item.id;button.innerHTML=`<span>${item.kind==='forum'?'≡':'#'}</span>`;const label=document.createTextNode(` ${item.name}`);button.append(label);button.addEventListener('click',()=>selectChannel(item));list.append(button)}}
+    for(const item of items){const button=document.createElement('button');button.className='channel'+(item.id===channel?.id?' active':'');button.dataset.channelId=item.id;button.innerHTML=`<span>${item.kind==='forum'?'≡':'#'}</span>`;const label=document.createTextNode(` ${item.name}`);button.append(label);appendUnread(button,'channel:'+item.id);button.addEventListener('click',()=>selectChannel(item));list.append(button)}}
   $('createChannel').disabled=!server?.canManage;
   $('manageRoles').disabled=!server?.canManage;
 }
 async function loadConversations(){conversations=(await request('/api/conversations')).conversations;renderConversations()}
 function renderConversations(){
   const list=$('conversationList');list.replaceChildren();
-  for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
+  for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);appendUnread(button,'conversation:'+item.id);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
 function selectConversation(item){
   resetPage();
@@ -169,8 +191,8 @@ OrbitVoice.init(()=>socket);
 function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
-  connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();refreshHistory();OrbitVoice.restored()});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='membership-changed')loadServers().catch(error=>showToast(error.message));if(data.type==='contacts-changed'){loadConversations().then(()=>{if(activeConversation&&!conversations.some(room=>room.id===activeConversation.id)&&server)selectServer(server)}).catch(e=>showToast(e.message))}if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();refreshHistory();scheduleUnread();OrbitVoice.restored()});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='unread-changed')scheduleUnread();if(data.type==='membership-changed')loadServers().catch(error=>showToast(error.message));if(data.type==='contacts-changed'){loadConversations().then(()=>{if(activeConversation&&!conversations.some(room=>room.id===activeConversation.id)&&server)selectServer(server)}).catch(e=>showToast(e.message))}if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
   connection.addEventListener('close',event=>{if(socket!==connection)return;OrbitVoice.interrupted();socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }
@@ -213,7 +235,7 @@ function addMessage(message,batch=false){
     box.insertBefore(row,next);
   }else box.append(row);
   if(!batch&&seenIds.size>150){const first=box.querySelector('.message');seenIds.delete(first.dataset.id);first.remove();$('historyNav').hidden=false;$('olderPage').disabled=false}
-  if(!batch){$('status').textContent='';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
+  if(!batch){$('status').textContent='';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight;acknowledge()}
 }
 let pageSequence=0,browsingHistory=false;
 function resetPage(){pageSequence++;browsingHistory=false;$('historyNav').hidden=true;$('newerPage').disabled=true;$('latestPage').disabled=true}
@@ -233,7 +255,7 @@ async function loadPage(direction){
     browsingHistory=result.newer;
     result.messages.forEach(message=>addMessage(message,true));
     $('historyNav').hidden=!result.older&&!result.newer;$('olderPage').disabled=!result.older;$('newerPage').disabled=!result.newer;$('latestPage').disabled=!result.newer;
-    $('status').textContent=seenIds.size?'':'Pas encore de messages.';applyMessageSearch();box.scrollTop=direction?0:box.scrollHeight;
+    $('status').textContent=seenIds.size?'':'Pas encore de messages.';applyMessageSearch();box.scrollTop=direction?0:box.scrollHeight;acknowledge();
   }catch(error){if(sequence===pageSequence)$('status').textContent=error.message}
 }
 $('olderPage').onclick=()=>loadPage('before');$('newerPage').onclick=()=>loadPage('after');$('latestPage').onclick=()=>loadPage();

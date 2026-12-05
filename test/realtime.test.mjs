@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]);
   migrated.close();
 });
 
@@ -108,6 +108,12 @@ test('custom roles and per-channel permissions are enforced by the API',async t=
     if(kind==='ban'){assert.equal((await joinAgain()).response.status,403);assert.equal((await sanction(owner.cookie,'lift')).response.status,200)}
     assert.equal((await joinAgain()).response.status,200);
   }
+  const post=await api(running.url,'/api/messages',{method:'POST',cookie:owner.cookie,body:{channelId:channel.id,body:'Non lu'}});
+  const unread=async()=> (await api(running.url,'/api/unread',{cookie:member.cookie})).data.unread;
+  assert.equal((await unread())['channel:'+channel.id],1);
+  assert.equal((await api(running.url,'/api/unread',{method:'PUT',cookie:member.cookie,body:{channelId:secret.id,last:post.data.message.id}})).response.status,403);
+  assert.equal((await api(running.url,'/api/unread',{method:'PUT',cookie:member.cookie,body:{channelId:channel.id,last:post.data.message.id}})).response.status,200);
+  assert.equal((await unread())['channel:'+channel.id],undefined);
   const ownerOnly=await api(running.url,`/api/channels/${channel.id}/permissions`,{method:'PUT',cookie:member.cookie,body:{roleId:role.id,permissions:{send_messages:true}}});assert.equal(ownerOnly.response.status,403);
 });
 

@@ -8,6 +8,7 @@ import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
 import {channelPermissions} from './backend/permissions.mjs';
+import {unreadMigration,unreadRoutes} from './backend/unread.mjs';
 import {messageHistory,historyMigration} from './backend/history.mjs';
 import {sanctionMigration} from './backend/sanctions.mjs';
 import {adminMigration,adminRoutes} from './backend/admin.mjs';
@@ -162,7 +163,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration,{version:13,apply(db){db.exec("ALTER TABLE channels ADD COLUMN private INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN category TEXT NOT NULL DEFAULT '';")}},sanctionMigration,historyMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration,{version:13,apply(db){db.exec("ALTER TABLE channels ADD COLUMN private INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN category TEXT NOT NULL DEFAULT '';")}},sanctionMigration,historyMigration,unreadMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -241,14 +242,19 @@ function canAccessConversation(userId,conversationId){
 function closeSessions(matches) {
   for (const ws of sockets) if (matches(ws)) ws.close(4001,'Session ended');
 }
+function invalidateUnread(event,room,subscribed,access){
+  if(event.type!=='message')return;
+  for(const ws of sockets)if(ws.readyState===WebSocket.OPEN&&!ws.channels.has(subscribed)&&ws.user.username!==event.message.username&&access(ws.user.id,room))ws.send('{"type":"unread-changed"}');
+}
 function sendToChannel(channelId, event) {
+  invalidateUnread(event,channelId,'channel:'+channelId,canAccessChannel);
   const payload = JSON.stringify(event);
   for (const socket of sockets) if (socket.readyState === WebSocket.OPEN && socket.channels.has(`channel:${channelId}`)) {
     if (canAccessChannel(socket.user.id,channelId)) socket.send(payload);
     else socket.channels.delete(`channel:${channelId}`);
   }
 }
-function sendToConversation(conversationId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.channels.has(`conversation:${conversationId}`)&&canAccessConversation(socket.user.id,conversationId))socket.send(payload)}
+function sendToConversation(conversationId,event){invalidateUnread(event,conversationId,'conversation:'+conversationId,canAccessConversation);const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.channels.has(`conversation:${conversationId}`)&&canAccessConversation(socket.user.id,conversationId))socket.send(payload)}
 function sendToUser(userId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.user.id===userId)socket.send(payload)}
 function notifyMentions(message){
   const handles=new Set(Array.from(message.body.matchAll(/(?:^|[^a-zA-Z0-9_@])@([a-zA-Z0-9_]{3,20})(?![a-zA-Z0-9_])/g),match=>match[1].toLowerCase()));
@@ -321,6 +327,7 @@ const handleFactors=factorRoutes({db,currentUser,json,body,limited,revokeOthers(
 }});
 const handleDiscussion=discussions({db,currentUser,json,body,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleContacts=contactRoutes({db,currentUser,json,body,limited,onBlock(a,b){enforceVoiceAccess();for(const id of [a,b])sendToUser(id,{type:'contacts-changed'})}});
+const handleUnread=unreadRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
@@ -336,6 +343,7 @@ async function api(req, res, url) {
   if(path==='/api/factor')return handleFactors(req,res);
   if(path==='/api/discussion')return handleDiscussion(req,res,url);
   if(path==='/api/contacts')return handleContacts(req,res);
+  if(path==='/api/unread')return handleUnread(req,res);
   if(path==='/api/draft')return handleDraft(req,res,url);
   if(path==='/api/attachments')return handleAttachment(req,res,url);
   if(path==='/api/ice'&&req.method==='GET'){
