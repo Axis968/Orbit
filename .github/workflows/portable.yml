@@ -3,6 +3,9 @@ on:
   push:
     paths: [package.json, package-lock.json, server.mjs, 'public/**', 'backend/**', 'desktop/**', 'build/**', 'test/**', .github/workflows/portable.yml, scripts/check-installed.mjs]
   workflow_dispatch:
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -13,7 +16,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             kind: linux
-          - os: macos-15
+          - os: macos-26
             kind: mac
     runs-on: ${{ matrix.os }}
     steps:
