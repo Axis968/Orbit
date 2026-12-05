@@ -3,7 +3,9 @@
   const feedback=message=>{by('workspaceFeedback').textContent=message};
   function element(tag,text){const item=document.createElement(tag);if(text)item.textContent=text;return item}
   function button(label,action){const item=element('button',label);item.type='button';item.onclick=async()=>{try{await action()}catch(error){feedback(error.message)}};return item}
-  function open(title){content.onkeydown=null;content.replaceChildren();feedback('');by('workspaceTitle').textContent=title;if(!dialog.open)dialog.showModal()}
+  let expiryTimer;
+  dialog.addEventListener('close',()=>{if(!dialog.open)clearTimeout(expiryTimer)});
+  function open(title){clearTimeout(expiryTimer);content.onkeydown=null;content.replaceChildren();feedback('');by('workspaceTitle').textContent=title;if(!dialog.open)dialog.showModal()}
   by('closeWorkspace').onclick=()=>dialog.close();
   window.openCreateChannel=community=>{
     open('Créer un salon');
@@ -132,12 +134,14 @@
     open('Profil');const card=element('section');content.append(card);feedback('Chargement…');
     try{
       const data=await request('/api/profile?username='+encodeURIComponent(username));
-      if(!card.isConnected)return;feedback('');
+      if(!card.isConnected||!dialog.open)return;feedback('');
       card.className='orbit-card banner-'+data.banner;
       card.append(element('h2',data.username));
       for(const badge of data.badges)card.append(element('small',badge));
       if(!data.own){
-        card.append(element('p',data.status),element('p',data.bio));
+        const statusText=element('p',data.status);
+        card.append(statusText,element('p',data.bio));
+        if(data.expires)expiryTimer=setTimeout(()=>statusText.remove(),Math.max(0,data.expires-Date.now()));
         if(serverId)card.append(button('Signaler à la modération',async()=>{
           const reason=element('textarea');reason.maxLength=500;reason.setAttribute('aria-label','Motif du signalement');card.replaceChildren(reason,button('Transmettre le signalement',async()=>{
             await request('/api/admin?server='+encodeURIComponent(serverId),{action:'report',username,reason:reason.value});card.replaceChildren(element('p','Signalement transmis à la modération.'));
@@ -150,11 +154,15 @@
       const hours=field('Durée du statut',element('select')),banner=field('Bannière',element('select'));
       for(const [key,label] of [[0,'Sans expiration'],[1,'Une heure'],[8,'Huit heures'],[24,'Un jour']])hours.add(new Option(label,key));
       if(data.expires){hours.add(new Option('Conserver l’échéance','keep'));hours.value='keep'}
+      if(data.expires)expiryTimer=setTimeout(()=>{
+        if(hours.value==='keep'){status.value='';hours.value='0'}
+        hours.querySelector('option[value="keep"]')?.remove();
+      },Math.max(0,data.expires-Date.now()));
       status.oninput=()=>{if(hours.value==='keep'&&status.value!==data.status)hours.value='1'};
       for(const [key,label] of [['violet','Aurore'],['ocean','Océan'],['ambre','Ambre']])banner.add(new Option(label,key));
       banner.value=data.banner;
       banner.onchange=()=>{card.className='orbit-card banner-'+banner.value};
-      card.append(button('Enregistrer',async()=>{await request('/api/profile',{bio:bio.value,status:status.value,banner:banner.value,hours:hours.value==='keep'?null:Number(hours.value)},'PUT');feedback('Profil enregistré.')}));
+      card.append(button('Enregistrer',async()=>{await request('/api/profile',{bio:bio.value,status:status.value,banner:banner.value,hours:hours.value==='keep'?null:Number(hours.value)},'PUT');if(card.isConnected&&dialog.open){await window.openMemberProfile(username,serverId);feedback('Profil enregistré.')}}));
     }catch(error){if(card.isConnected)feedback(error.message)}
   };
   async function contacts(){
