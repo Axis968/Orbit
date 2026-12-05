@@ -80,6 +80,7 @@ function renderServers(){
   for(const item of servers){const button=document.createElement('button');button.className='server'+(item.id===server?.id?' active':'');button.title=item.name;button.setAttribute('aria-label',item.name);button.textContent=item.name.trim().slice(0,1).toUpperCase();button.addEventListener('click',()=>selectServer(item));list.append(button)}
 }
 function selectServer(item){
+  cancelClip();clearTyping();
   OrbitVoice.select(null);
   server=item;channel=null;activeConversation=null;$('serverName').textContent=item.name;$('welcomeTitle').textContent=`Bienvenue dans ${item.name}`;renderServers();renderConversations();renderChannels();loadMembers();
   $('messageText').value='';const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
@@ -96,6 +97,7 @@ function renderConversations(){
   for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
 function selectConversation(item){
+  cancelClip();clearTyping();
   OrbitVoice.select('dm:'+item.id);
   activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value=restoreDraft();applyMessageSearch();$('status').textContent='Chargement des messages…';
@@ -103,6 +105,7 @@ function selectConversation(item){
   loadConversationMessages();
 }
 function selectChannel(item){
+  cancelClip();clearTyping();
   OrbitVoice.select(item.id);
   activeConversation=null;channel=item;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='forum'?'≡':'#';$('channelName').textContent=item.name;$('channelTopic').textContent=item.topic|| (item.kind==='forum'?'Forum de la communauté':'Salon de discussion Orbit');$('messageText').placeholder=`Écrire dans #${item.name}`;
   document.querySelector('.sidebar').classList.remove('open');
@@ -120,6 +123,7 @@ function flushDraft(url){
   const value=entry.value;
   request(url,{body:value},'PUT').then(()=>{
     entry.sending=false;
+    if(pendingDrafts.get(url)!==entry)return;
     if(value!==entry.value)flushDraft(url);else pendingDrafts.delete(url);
   }).catch(error=>{entry.sending=false;showToast(error.message)});
 }
@@ -149,7 +153,6 @@ function syncSubscription(){
 }
 let historyGeneration=0;
 function refreshHistory(){
-  cancelClip();
   clearTyping();
   historyGeneration++;
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
@@ -160,7 +163,7 @@ function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
   connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();refreshHistory();OrbitVoice.restored()});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='contacts-changed'){loadConversations().then(()=>{if(activeConversation&&!conversations.some(room=>room.id===activeConversation.id)&&server)selectServer(server)}).catch(e=>showToast(e.message))}if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
   connection.addEventListener('close',event=>{if(socket!==connection)return;OrbitVoice.interrupted();socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }

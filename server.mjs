@@ -12,7 +12,7 @@ import {adminMigration,adminRoutes} from './backend/admin.mjs';
 import {profileMigration,profileRoutes} from './backend/profiles.mjs';
 import {factorMigration,factorRoutes,verifyLoginFactor} from './backend/factors.mjs';
 import {discussionMigration,discussions} from './backend/discussions.mjs';
-import {contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
+import {blockMigration,blocked,contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
 import {draftMigration,draftRoutes} from './backend/drafts.mjs';
 import {attachmentMigration,attachmentRoutes} from './backend/attachments.mjs';
 import {iceConfiguration} from './backend/ice.mjs';
@@ -160,7 +160,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -226,7 +226,12 @@ function canManageServer(userId, serverId) {
   return !!member && (member.role === 'owner' || member.role === 'admin');
 }
 function canAccessConversation(userId,conversationId){
-  return db.prepare('SELECT c.id,c.name,c.kind FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE c.id=? AND m.user_id=?').get(conversationId,userId)||null;
+  const room=db.prepare('SELECT c.id,c.name,c.kind FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE c.id=? AND m.user_id=?').get(conversationId,userId)||null;
+  if(room?.kind==='direct'){
+    const other=db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id=? AND user_id<>?').get(conversationId,userId);
+    if(other&&blocked(db,userId,other.user_id))return null;
+  }
+  return room;
 }
 function closeSessions(matches) {
   for (const ws of sockets) if (matches(ws)) ws.close(4001,'Session ended');
@@ -238,7 +243,7 @@ function sendToChannel(channelId, event) {
     else socket.channels.delete(`channel:${channelId}`);
   }
 }
-function sendToConversation(conversationId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.channels.has(`conversation:${conversationId}`))socket.send(payload)}
+function sendToConversation(conversationId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.channels.has(`conversation:${conversationId}`)&&canAccessConversation(socket.user.id,conversationId))socket.send(payload)}
 function sendToUser(userId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.user.id===userId)socket.send(payload)}
 function notifyMentions(message){
   const handles=new Set(Array.from(message.body.matchAll(/(?:^|[^a-zA-Z0-9_@])@([a-zA-Z0-9_]{3,20})(?![a-zA-Z0-9_])/g),match=>match[1].toLowerCase()));
@@ -310,7 +315,7 @@ const handleFactors=factorRoutes({db,currentUser,json,body,limited,revokeOthers(
   closeSessions(ws=>ws.user.id===userId&&ws.sessionHash!==keep);
 }});
 const handleDiscussion=discussions({db,currentUser,json,body,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
-const handleContacts=contactRoutes({db,currentUser,json,body,limited});
+const handleContacts=contactRoutes({db,currentUser,json,body,limited,onBlock(a,b){enforceVoiceAccess();for(const id of [a,b])sendToUser(id,{type:'contacts-changed'})}});
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
@@ -420,7 +425,7 @@ async function api(req, res, url) {
   if(path==='/api/conversations' && req.method==='GET'){
     const user=currentUser(req);if(!user)return json(res,401,{error:'Sign in to view conversations.'});
     const conversations=db.prepare(`SELECT c.id,c.kind,c.name,c.created_at AS createdAt FROM conversations c
-      JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.created_at DESC`).all(user.id);
+      JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.created_at DESC`).all(user.id).filter(room=>room.kind!=='direct'||canAccessConversation(user.id,room.id));
     for(const conversation of conversations){
       conversation.members=db.prepare('SELECT u.id,u.username FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? ORDER BY u.username COLLATE NOCASE').all(conversation.id);
       conversation.label=conversation.kind==='direct'?(conversation.members.find(member=>member.id!==user.id)?.username||'Conversation'):conversation.name;
@@ -441,6 +446,7 @@ async function api(req, res, url) {
     if(kind==='group'&&(requestedName.length<2||requestedName.length>48))return json(res,400,{error:'Group names must contain 2–48 characters.'});
     const uniqueKey=kind==='direct'?`direct:${memberIds.join(':')}`:`group:${randomUUID()}`;
     const existing=kind==='direct'?db.prepare('SELECT id FROM conversations WHERE unique_key=?').get(uniqueKey):null;
+    if(memberIds.some((id,i)=>memberIds.slice(i+1).some(other=>blocked(db,id,other))))return json(res,403,{error:'Contact indisponible.'});
     if(existing)return json(res,200,{conversation:{id:existing.id,kind,label:others[0].username}});
     if(others.some(other=>!acceptsInvite(db,user.id,other.id)))return json(res,403,{error:'Les préférences du destinataire empêchent cette invitation.'});
     const id=randomUUID(),createdAt=now();

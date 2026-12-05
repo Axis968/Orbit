@@ -126,6 +126,8 @@
     const form=element('form'),input=element('input');input.placeholder='Pseudonyme';input.required=true;input.setAttribute('aria-label','Pseudonyme à inviter');
     form.append(input,element('button','Demander en ami'));list.append(form);
     const change=async(action,username)=>{await request('/api/contacts',{action,username});await contacts()};
+    form.append(button('Bloquer',()=>change('block',input.value)));
+    for(const entry of data.blocks){const row=element('p',entry.username+' · Bloqué ');row.append(button('Débloquer',()=>change('unblock',entry.username)));list.append(row)}
     form.onsubmit=async event=>{event.preventDefault();try{await change('request',input.value)}catch(e){feedback(e.message)}};
     const label=element('label'),check=element('input');check.type='checkbox';check.checked=data.friendsOnly;
     check.onchange=async()=>{try{await request('/api/contacts',{action:'privacy',friendsOnly:check.checked})}catch(e){check.checked=!check.checked;feedback(e.message)}};

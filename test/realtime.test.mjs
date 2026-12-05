@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9,10,11]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9,10,11,12]);
   migrated.close();
 });
 
@@ -200,6 +200,11 @@ test('community membership, channel permissions, realtime messages, and persiste
   socket.send(JSON.stringify({type:'subscribe',conversationId:dmId}));let dmSubscribed=false;while(!dmSubscribed){const [raw]=await once(socket,'message');dmSubscribed=JSON.parse(raw).type==='subscribed'}
   const dmPush=once(socket,'message');const dmPost=await api(running.url,`/api/conversations/${dmId}/messages`,{method:'POST',cookie:b.cookie,body:{body:'En privé'}});assert.equal(dmPost.response.status,201);const dmEvent=JSON.parse((await dmPush)[0]);assert.equal(dmEvent.message.conversationId,dmId);assert.equal(dmEvent.message.body,'En privé');
   const group=await api(running.url,'/api/conversations',{method:'POST',cookie:ownerCookie,body:{usernames:['MemberTest','OtherTest'],name:'Groupe de test'}});assert.equal(group.response.status,201);assert.equal(group.data.conversation.kind,'group');
+  assert.equal((await contact(b.cookie,{action:'block',username:'OwnerTest'})).response.status,200);
+  assert.equal((await api(running.url,'/api/conversations/'+dmId+'/messages',{cookie:ownerCookie})).response.status,403);
+  assert.equal((await contact(ownerCookie,{action:'request',username:'MemberTest'})).response.status,403);
+  assert.equal((await contact(b.cookie,{action:'unblock',username:'OwnerTest'})).response.status,200);
+  assert.equal((await api(running.url,'/api/conversations/'+dmId+'/messages',{cookie:ownerCookie})).response.status,200);
   const closed=once(socket,'close',{signal:AbortSignal.timeout(5000)});
   assert.equal((await api(running.url,'/api/logout',{method:'POST',cookie:ownerCookie,body:{}})).response.status,200);
   assert.equal((await closed)[0],4001);
