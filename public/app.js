@@ -80,7 +80,7 @@ function renderServers(){
 function selectServer(item){
   OrbitVoice.select(null);
   server=item;channel=null;activeConversation=null;$('serverName').textContent=item.name;$('welcomeTitle').textContent=`Bienvenue dans ${item.name}`;renderServers();renderConversations();renderChannels();loadMembers();
-  const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
+  $('messageText').value='';const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
 }
 function renderChannels(){
   const list=$('channelList');list.replaceChildren();
@@ -96,7 +96,7 @@ function renderConversations(){
 function selectConversation(item){
   OrbitVoice.select('dm:'+item.id);
   activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
-  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
+  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value=restoreDraft();applyMessageSearch();$('status').textContent='Chargement des messages…';
   syncSubscription();
   loadConversationMessages();
 }
@@ -104,10 +104,26 @@ function selectChannel(item){
   OrbitVoice.select(item.id);
   activeConversation=null;channel=item;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='forum'?'≡':'#';$('channelName').textContent=item.name;$('channelTopic').textContent=item.topic|| (item.kind==='forum'?'Forum de la communauté':'Salon de discussion Orbit');$('messageText').placeholder=`Écrire dans #${item.name}`;
   document.querySelector('.sidebar').classList.remove('open');
-  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
+  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value=restoreDraft();applyMessageSearch();$('status').textContent='Chargement des messages…';
   syncSubscription();
   loadMessages();
 }
+function draftKey(){
+  const room=currentRoom();
+  return activeUser&&room?'orbit.draft.'+activeUser.id+'.'+JSON.stringify(room):null;
+}
+function saveDraft(){
+  const key=draftKey();
+  if(!key)return;
+  try{
+    if($('messageText').value)localStorage.setItem(key,$('messageText').value);
+    else localStorage.removeItem(key);
+  }catch{showToast('Le brouillon ne peut pas être enregistré sur cet appareil.')}
+}
+function restoreDraft(){
+  try{return localStorage.getItem(draftKey())||''}catch{return ''}
+}
+$('messageText').addEventListener('input',saveDraft);
 let subscribedRoom=null;
 function currentRoom(){return channel?{channelId:channel.id}:activeConversation?{conversationId:activeConversation.id}:null}
 function isSelected(message){return Boolean(message&&((channel&&channel.id===message.channelId)||(activeConversation&&activeConversation.id===message.conversationId)))}
@@ -177,7 +193,7 @@ async function loadConversationMessages(quiet=false){
 }
 $('messageForm').addEventListener('submit',async event=>{
   event.preventDefault();const input=$('messageText'),message=input.value.trim();if(!message||(!channel&&!activeConversation))return;const send=$('messageForm').querySelector('.send');send.disabled=true;
-  try{const result=activeConversation?await request(`/api/conversations/${encodeURIComponent(activeConversation.id)}/messages`,{body:message}):await request('/api/messages',{channelId:channel.id,body:message});if(isSelected(result.message)){addMessage(result.message);if(input.value.trim()===message)input.value='';input.focus()}}
+  try{const result=activeConversation?await request(`/api/conversations/${encodeURIComponent(activeConversation.id)}/messages`,{body:message}):await request('/api/messages',{channelId:channel.id,body:message});if(isSelected(result.message)){addMessage(result.message);if(input.value.trim()===message){input.value='';saveDraft()}input.focus()}}
   catch(error){showToast(error.message)}finally{send.disabled=false}
 });
 async function loadMembers(){

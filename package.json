@@ -1,6 +1,6 @@
 {
   "name": "orbit-chat",
-  "version": "3.0.0",
+  "version": "3.1.0-dev.1",
   "description": "Orbit - community chat for Windows",
   "main": "desktop/main.cjs",
   "author": "Orbit",
