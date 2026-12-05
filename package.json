@@ -1,0 +1,18 @@
+{
+  "name": "orbit",
+  "productName": "Orbit",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "description": "Orbit — self-hosted community chat platform (Node.js API, SQLite, WebSocket realtime, Electron desktop client).",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "api": "node src/api/main.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.0.2",
+    "better-sqlite3": "^11.7.0"
+  }
+}
