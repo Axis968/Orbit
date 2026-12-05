@@ -201,7 +201,7 @@ test('community membership, channel permissions, realtime messages, and persiste
   await api(running.url,'/api/profile',{method:'PUT',cookie:ownerCookie,body:{...profile,bio:'Météores',hours:null}});
   assert.equal((await api(running.url,'/api/profile',{cookie:ownerCookie})).data.expires,visible.expires);
   const clockFixture=new DatabaseSync(join(dataDir,'orbit.sqlite'));
-  try{clockFixture.prepare('UPDATE profiles SET expires=? WHERE user_id=(SELECT id FROM users WHERE username=?)').run(Date.now()-1,'OwnerTest')}finally{clockFixture.close()}
+  try{clockFixture.prepare('UPDATE profiles SET expires=? WHERE user_id=(SELECT id FROM users WHERE username=?)').run(1,'OwnerTest')}finally{clockFixture.close()}
   const expired=(await api(running.url,'/api/profile?username=OwnerTest',{cookie:b.cookie})).data;
   assert.equal(expired.status,'');assert.equal(expired.expires,0);assert.equal(expired.bio,'Météores');
   assert.equal(visible.bio,'Astronomie');assert.equal(visible.own,false);assert.ok(visible.expires>Date.now());
