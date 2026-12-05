@@ -6,6 +6,7 @@ const { openDatabase, migrate } = require('../db');
 const { hashPassword, verifyPassword } = require('../auth/passwords');
 const sessions = require('../auth/sessions');
 const attempts = require('../auth/attempts');
+const { buildCommunityRoutes } = require('./community');
 
 const version = require('../../package.json').version;
 
@@ -327,7 +328,7 @@ async function createApiServer(options = {}) {
     return noContent(res);
   };
 
-  const routes = [
+  const authRoutes = [
     { method: 'POST', pattern: /^\/api\/auth\/register$/, auth: false, handler: handleRegister },
     { method: 'POST', pattern: /^\/api\/auth\/login$/, auth: false, handler: handleLogin },
     { method: 'POST', pattern: /^\/api\/auth\/logout$/, auth: true, handler: handleLogout },
@@ -344,6 +345,8 @@ async function createApiServer(options = {}) {
     },
   ];
 
+  const routes = [...authRoutes, ...buildCommunityRoutes(db)];
+
   const server = http.createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -353,7 +356,7 @@ async function createApiServer(options = {}) {
       if (!pathname.startsWith('/api/')) {
         return fail(res, 404, 'not_found', 'Unknown route.');
       }
-      if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(req.method)) {
+      if (!['GET', 'POST', 'PATCH', 'DELETE', 'PUT'].includes(req.method)) {
         return fail(res, 405, 'method_not_allowed', 'Method not allowed.');
       }
       const ctx = {
