@@ -140,7 +140,8 @@ test('community membership, channel permissions, realtime messages, and persiste
   const denied=await api(running.url,`/api/servers/${server.id}/channels`,{method:'POST',cookie:b.cookie,body:{name:'restricted'}});assert.equal(denied.response.status,403);
   const outsiderServer=await api(running.url,'/api/servers',{method:'POST',cookie:ownerCookie,body:{name:'Espace privé'}});assert.equal(outsiderServer.response.status,201);
   const outsiderChannel=outsiderServer.data.server.channels[0];const noAccess=await api(running.url,`/api/messages?channelId=${outsiderChannel.id}`,{cookie:b.cookie});assert.equal(noAccess.response.status,403);
-  const invite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{}});assert.equal(invite.response.status,201);
+  const invalidInvite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{hours:0}});assert.equal(invalidInvite.response.status,400);
+  const invite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{hours:2,maxUses:1}});assert.equal(invite.response.status,201);assert.equal(invite.data.invite.maxUses,1);assert.ok(Math.abs(invite.data.invite.expiresAt-Date.now()-7200000)<10000);
   const joined=await api(running.url,`/api/invites/${invite.data.invite.code}/join`,{method:'POST',cookie:b.cookie,body:{}});assert.equal(joined.response.status,200);
   const inviteAccess=await api(running.url,`/api/messages?channelId=${outsiderChannel.id}`,{cookie:b.cookie});assert.equal(inviteAccess.response.status,200);
   const created=await api(running.url,`/api/servers/${server.id}/channels`,{method:'POST',cookie:ownerCookie,body:{name:'real-time'}});assert.equal(created.response.status,201);const channel=created.data.channel;

@@ -112,7 +112,7 @@ try {
     await evaluate("document.querySelector('#workspaceContent form input').value='Test Windows';document.querySelector('#workspaceContent form').requestSubmit()");
     await wait("document.querySelector('.task-list label')?.textContent==='Test Windows'");await click('closeWorkspace');
     await post('/api/register',{username:'OrbitPeer',password:'Peer-Test-Password-593'});
-    await click('createInvite');await wait(el('actionDialog')+'.open');
+    await click('createInvite');await answer('24');await answer('1');await wait(el('actionDialog')+'.open');
     const code=await evaluate(el('dialogInput')+'.value');await click('dialogAccept');
     const {serverId}=await post('/api/invites/'+code+'/join',{});
     const {servers}=await (await fetch(origin+'/api/servers',{headers:{cookie}})).json();

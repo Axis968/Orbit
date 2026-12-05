@@ -534,7 +534,10 @@ async function api(req, res, url) {
     const user=currentUser(req),serverId=inviteRoute[1];
     if(!user)return json(res,401,{error:'Sign in to create an invitation.'});
     if(!canManageServer(user.id,serverId))return json(res,403,{error:'Only community owners and admins can create invitations.'});
-    const code=randomBytes(8).toString('hex'),createdAt=now(),expiresAt=createdAt+7*24*60*60*1000,maxUses=10;
+    const {hours=168,maxUses=10}=await body(req);
+    if(!Number.isInteger(hours)||hours<1||hours>720||!Number.isInteger(maxUses)||maxUses<1||maxUses>100)return json(res,400,{error:'Choisis entre 1 et 720 heures et entre 1 et 100 utilisations.'});
+    if(!currentUser(req)||!canManageServer(user.id,serverId))return json(res,403,{error:'Gestion des invitations interdite.'});
+    const code=randomBytes(8).toString('hex'),createdAt=now(),expiresAt=createdAt+hours*3600000;
     db.prepare('INSERT INTO server_invites(code,server_id,created_by,created_at,expires_at,max_uses) VALUES(?,?,?,?,?,?)').run(code,serverId,user.id,createdAt,expiresAt,maxUses);
     return json(res,201,{invite:{code,expiresAt,maxUses}});
   }
