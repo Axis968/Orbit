@@ -110,6 +110,7 @@ const OrbitVoice=(()=>{
       const output=event.transceiver===audioSlots[1]?system:audio;
       output.srcObject=new MediaStream([event.track]);output.play().catch(()=>status('Lecture audio bloquée par le navigateur.'))};
     const restart=async()=>{
+      peer.retryTimer=null;
       if(peers.get(member.id)!==peer||!offerer||!['disconnected','failed'].includes(pc.iceConnectionState))return;
       peer.attempts=(peer.attempts||0)+1;
       try{

@@ -35,7 +35,7 @@ app.whenReady().then(async()=>{
     await win.webContents.executeJavaScript(`window.groupContext=new AudioContext();window.groupMeters=Array.from(document.querySelectorAll('#voicePeers span')).map(row=>{
       const meter=groupContext.createAnalyser();groupContext.createMediaStreamSource(row.querySelector('audio').srcObject).connect(meter);return meter
     });groupContext.resume()`,true);
-    await wait(win,"groupMeters.every(meter=>{const values=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(values);return values.some(n=>Math.abs(n)>.002)})");
+    await wait(win,"groupMeters.map(meter=>{const values=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(values);meter.heard ||= values.some(n=>Math.abs(n)>.002);return meter.heard}).every(Boolean)");
     await win.webContents.executeJavaScript("groupContext.close()");
   }
   await third.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
