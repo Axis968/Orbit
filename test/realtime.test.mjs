@@ -257,3 +257,22 @@ test('message changes enforce authorship and reject stale edits',async t=>{
   assert.equal((await update(author,'second','DELETE')).response.status,200);
   assert.equal((await history()).some(row=>row.id===msg.id),false);
 });
+
+test('second factor enrollment, password reauthentication and recovery over HTTP',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'orbit-factor-')),running=await startServer(dir);
+  t.after(async()=>{await stopServer(running.child);await rm(dir,{recursive:true,force:true})});
+  const username='FactorUser',password='OrbitPassword2026!';
+  const {cookie}=await api(running.url,'/api/register',{method:'POST',body:{username,password}});
+  const factor=data=>api(running.url,'/api/factor',{cookie,method:'POST',body:{password,...data}});
+  assert.equal((await factor({action:'start',password:'incorrect'})).response.status,403);
+  const started=await factor({action:'start'});assert.equal(started.response.status,200);
+  const bits=[...started.data.secret].map(c=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5,'0')).join('');
+  const seed=Buffer.from(bits.match(/.{8}/g).map(b=>parseInt(b,2)));
+  const {otp}=await import('../backend/factors.mjs');
+  const confirmed=await factor({action:'confirm',code:otp(seed,Math.floor(Date.now()/30000))});
+  assert.equal(confirmed.response.status,200);assert.equal(confirmed.data.codes.length,8);
+  const login=code=>api(running.url,'/api/login',{method:'POST',body:{username,password,code}});
+  assert.equal((await login('')).response.status,401);
+  assert.equal((await login(confirmed.data.codes[0])).response.status,200);
+  assert.equal((await login(confirmed.data.codes[0])).response.status,401);
+});

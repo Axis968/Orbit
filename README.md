@@ -1,4 +1,12 @@
-# Orbit 3.0.0 pour Windows
+# Orbit
+
+La version distribuée est **3.0.0**. La branche de développement **3.1.0-dev.1** ajoute les fils de discussion, les pièces jointes privées, les messages vocaux, les contacts, les profils et la double authentification. La [matrice de suivi](docs/suivi-3.1.md) indique les scénarios testés et les critères de publication restants.
+
+Dans le compositeur, **Micro** démarre un message vocal. Un second clic envoie l’enregistrement, **Échap** l’annule. La limite est d’une minute. Pour les appels, règle les périphériques avant de rejoindre. Le partage d’écran sous Windows propose séparément l’audio système.
+
+Pour connecter un relais compatible avec les identifiants TURN temporaires, configure `ORBIT_TURN_URL` et `ORBIT_TURN_SECRET` sur le serveur Orbit et le même secret partagé sur le relais. `ORBIT_STUN_URL` est facultatif. Redémarre le serveur après modification. Les clients reçoivent des identifiants TURN valables une heure. La portée du test sans relais externe figure dans la matrice.
+
+## Version distribuée 3.0.0
 
 La préversion ajoute la vidéo, l’édition des messages et la gestion des sessions. Depuis le salon ou une conversation privée, clique sur **Rejoindre**, puis sur **Caméra** ou **Partager l’écran**. Une seule source vidéo est active à la fois. Pour partager un écran dans l’application Windows, sélectionne explicitement la fenêtre ou le moniteur dans le dialogue natif. Le son transmis vient du micro. Les contrôles vidéo sont accessibles sur chaque flux distant.
 

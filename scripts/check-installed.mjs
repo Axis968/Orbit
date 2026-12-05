@@ -104,6 +104,12 @@ try {
     await wait(el('toast')+".textContent==='Rappel enregistré.'");
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
+    await click('openAppearance');
+    await evaluate("Array.from(document.querySelectorAll('#workspaceContent button')).find(b=>b.textContent==='Mon profil').click()");
+    await wait("!!document.querySelector('.orbit-card textarea')");
+    await evaluate("document.querySelector('.orbit-card textarea').value='Profil validé';document.querySelector('.orbit-card button').click()");
+    await wait(el('workspaceFeedback')+".textContent==='Profil enregistré.'");
+    await click('closeWorkspace');
     await click('openContacts');
     await wait("document.querySelector('#workspaceContent input[aria-label]')?.placeholder==='Pseudonyme'");
     await click('closeWorkspace');
