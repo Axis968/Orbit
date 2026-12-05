@@ -1,0 +1,43 @@
+const {app,BrowserWindow,utilityProcess}=require('electron');
+const {mkdtempSync}=require('node:fs');
+const {join,resolve}=require('node:path');
+const {tmpdir}=require('node:os');
+const {once}=require('node:events');
+const {setTimeout:delay}=require('node:timers/promises');
+const folder=mkdtempSync(join(tmpdir(),'orbit-voice-'));
+app.setPath('userData',folder);
+for(const flag of ['use-fake-device-for-media-stream','use-fake-ui-for-media-stream'])app.commandLine.appendSwitch(flag);
+app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
+let service;
+async function wait(win,expression){
+  for(let i=0;i<120;i++){if(await win.webContents.executeJavaScript(expression))return;await delay(200)}
+  throw Error('Timed out: '+expression+' / '+await win.webContents.executeJavaScript("document.getElementById('voiceStatus').textContent"));
+}
+async function client(url,name){
+  const win=new BrowserWindow({show:false,webPreferences:{partition:name,backgroundThrottling:false}});
+  await win.loadURL(url);
+  await win.webContents.executeJavaScript(`document.getElementById('authSwitch').click();
+    document.getElementById('username').value=${JSON.stringify(name)};
+    document.getElementById('password').value='Temporary-QA-password';
+    document.getElementById('authSubmit').click()`);
+  await wait(win,"document.getElementById('connectionState').classList.contains('connected')");
+  await win.webContents.executeJavaScript("document.getElementById('voiceJoin').click()",true);
+  await wait(win,"document.getElementById('voiceStatus').textContent==='Micro connecté'");
+  return win;
+}
+app.whenReady().then(async()=>{
+  service=utilityProcess.fork(resolve('server.mjs'),[],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',NODE_ENV:'development',APP_DATA_DIR:folder}});
+  const [ready]=await once(service,'message');
+  const a=await client(ready.url,'VoiceAlice'),b=await client(ready.url,'VoiceBob');
+  for(const win of [a,b]){
+    await wait(win,"document.querySelector('#voicePeers audio')?.srcObject?.getAudioTracks()[0]?.readyState==='live'");
+    await win.webContents.executeJavaScript(`window.ctx=new AudioContext();window.meter=ctx.createAnalyser();
+      ctx.createMediaStreamSource(document.querySelector('#voicePeers audio').srcObject).connect(meter);ctx.resume()`,true);
+    await wait(win,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.some(n=>Math.abs(n)>0.002)})()");
+  }
+  await a.webContents.executeJavaScript("document.getElementById('voiceMute').click()");
+  await wait(b,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.every(n=>Math.abs(n)<0.002)})()");
+  await a.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
+  await wait(b,"document.getElementById('voicePeers').childElementCount===0");
+  console.log('PASS Two Electron clients received audio, muted and left');
+}).then(()=>{service?.kill();app.exit(0)},error=>{console.error(error);service?.kill();app.exit(1)});

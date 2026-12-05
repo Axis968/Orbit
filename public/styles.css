@@ -60,3 +60,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-
 #dialogAccept{background:#6353ce;color:white}
 :root[data-theme="light"] #actionDialog{background:white;color:#272833}
 #searchStatus{font-size:.85rem;padding:8px}
+
+.voice-bar{flex:none;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px clamp(12px,2vw,28px);border-bottom:1px solid #8883;background:linear-gradient(100deg,#8170ff17,transparent)}
+.voice-bar[hidden],.voice-controls button[hidden]{display:none}
+.voice-bar strong,.voice-bar small{display:block}.voice-bar strong{font-size:13px}.voice-bar small{font-size:11px;color:var(--text);opacity:.76;margin-top:3px}
+.voice-controls{margin-left:auto;display:flex;gap:6px}.voice-controls button{border:1px solid #89869c66;background:transparent;border-radius:8px;color:inherit;padding:6px 12px;cursor:pointer}.voice-controls #voiceJoin{background:#5846bd;color:white;border-color:transparent}.voice-controls button:focus-visible{outline:2px solid #9a8cff}
+#voicePeers:empty{display:none}#voicePeers{flex-basis:100%;display:flex;flex-wrap:wrap;gap:5px}#voicePeers span{font-size:11px;padding:3px 8px;border-radius:12px;background:#8882}

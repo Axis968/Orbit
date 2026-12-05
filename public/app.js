@@ -60,6 +60,7 @@ async function enterApp(user){
   try{await loadServers();await loadConversations();await refreshNotificationCount()}catch(error){showToast(error.message)}connectSocket();
 }
 async function exitApp(expired=false){
+  OrbitVoice.reset();
   if(!expired){try{await request('/api/logout',{})}catch(error){showToast(error.message);return}}
   server=channel=activeConversation=subscribedRoom=null;servers=[];conversations=[];searchInput.value='';$('messageText').value='';$('memberList').replaceChildren();$('memberNote').textContent='';applyMessageSearch();if($('actionDialog').open)$('actionDialog').close();
   activeUser=null;clearTimeout(reconnectTimer);reconnectTimer=null;if(socket){socket.onclose=null;socket.close();socket=null}
@@ -77,6 +78,7 @@ function renderServers(){
   for(const item of servers){const button=document.createElement('button');button.className='server'+(item.id===server?.id?' active':'');button.title=item.name;button.setAttribute('aria-label',item.name);button.textContent=item.name.trim().slice(0,1).toUpperCase();button.addEventListener('click',()=>selectServer(item));list.append(button)}
 }
 function selectServer(item){
+  OrbitVoice.select(null);
   server=item;channel=null;activeConversation=null;$('serverName').textContent=item.name;$('welcomeTitle').textContent=`Bienvenue dans ${item.name}`;renderServers();renderConversations();renderChannels();loadMembers();
   const initial=item.channels[0];if(initial)selectChannel(initial);else{syncSubscription();seenIds.clear();$('status').textContent='Aucun salon accessible.';$('channelName').textContent='Aucun salon';$('messages').querySelectorAll('.message').forEach(node=>node.remove())}
 }
@@ -92,12 +94,14 @@ function renderConversations(){
   for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
 function selectConversation(item){
+  OrbitVoice.select(null);
   activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
   syncSubscription();
   loadConversationMessages();
 }
 function selectChannel(item){
+  OrbitVoice.select(item.id);
   activeConversation=null;channel=item;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='forum'?'≡':'#';$('channelName').textContent=item.name;$('channelTopic').textContent=item.topic|| (item.kind==='forum'?'Forum de la communauté':'Salon de discussion Orbit');$('messageText').placeholder=`Écrire dans #${item.name}`;
   document.querySelector('.sidebar').classList.remove('open');
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
@@ -113,12 +117,13 @@ function syncSubscription(){
   subscribedRoom=currentRoom();
   if(subscribedRoom)socket.send(JSON.stringify({type:'subscribe',...subscribedRoom}));
 }
+OrbitVoice.init(()=>socket);
 function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
   connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();if(channel)loadMessages(true);if(activeConversation)loadConversationMessages(true)});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
-  connection.addEventListener('close',event=>{if(socket!==connection)return;socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('close',event=>{if(socket!==connection)return;OrbitVoice.reset();socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }
 const shortTime=new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});

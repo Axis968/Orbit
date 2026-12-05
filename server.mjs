@@ -483,6 +483,7 @@ async function api(req, res, url) {
     if(!target||!db.prepare('SELECT 1 FROM server_members WHERE server_id=? AND user_id=?').get(serverId,target.id))return json(res,404,{error:'Community member not found.'});
     if(!db.prepare('SELECT 1 FROM server_roles WHERE id=? AND server_id=?').get(roleId,serverId))return json(res,404,{error:'Role not found.'});
     db.prepare('INSERT OR IGNORE INTO member_custom_roles(server_id,user_id,role_id) VALUES(?,?,?)').run(serverId,target.id,roleId);
+    enforceVoiceAccess();
     return json(res,200,{ok:true});
   }
   const channelPermissionsRoute=path.match(/^\/api\/channels\/([a-zA-Z0-9-]+)\/permissions$/);
@@ -494,6 +495,7 @@ async function api(req, res, url) {
     if(!db.prepare('SELECT 1 FROM server_roles WHERE id=? AND server_id=?').get(roleId,channel.server_id))return json(res,404,{error:'Role not found.'});
     if(!permissions||typeof permissions!=='object'||Array.isArray(permissions)||Object.keys(permissions).some(key=>!valid.includes(key))||Object.values(permissions).some(value=>typeof value!=='boolean'))return json(res,400,{error:'Channel permissions must use supported permission names and boolean values.'});
     db.prepare('INSERT INTO channel_role_permissions(channel_id,role_id,permissions) VALUES(?,?,?) ON CONFLICT(channel_id,role_id) DO UPDATE SET permissions=excluded.permissions').run(channel.id,roleId,JSON.stringify(permissions));
+    enforceVoiceAccess();
     return json(res,200,{ok:true});
   }
   const inviteRoute=path.match(/^\/api\/servers\/([a-zA-Z0-9-]+)\/invites$/);
@@ -573,7 +575,7 @@ const server = createServer(async (req,res) => {
     if (url.pathname.startsWith('/api/')) return await api(req,res,url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res,405,{error:'Method not allowed.'});
     const path = url.pathname === '/' ? '/index.html' : url.pathname;
-    if (!['/index.html','/styles.css','/app.js'].includes(path)) return json(res,404,{error:'Not found.'});
+    if (!['/index.html','/styles.css','/app.js','/voice.js'].includes(path)) return json(res,404,{error:'Not found.'});
     const file = await readFile(resolve(publicDir,path.slice(1)));
     res.writeHead(200,{'Content-Type':mime[extname(path)],'Cache-Control':'no-cache'});
     res.end(req.method === 'HEAD' ? undefined : file);
@@ -599,11 +601,52 @@ server.on('upgrade',(req,socket,head)=>{
     });
   } catch { socket.destroy(); }
 });
+function voicePeers(ws) {
+  return [...sockets].filter(peer=>peer!==ws && peer.readyState===WebSocket.OPEN && peer.voiceRoom===ws.voiceRoom);
+}
+function leaveVoice(ws) {
+  if(!ws.voiceRoom)return;
+  for(const peer of voicePeers(ws))peer.send(JSON.stringify({type:'voice-left',id:ws.voiceId}));
+  ws.voiceRoom=null;
+}
+function enforceVoiceAccess(){
+  for(const ws of sockets){
+    if(ws.voiceRoom&&!canAccessChannel(ws.user.id,ws.voiceRoom)){
+      leaveVoice(ws);
+      if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'voice-denied',error:'Accès au vocal retiré.'}));
+    }
+  }
+}
+function voiceEvent(ws,data) {
+  if(data.type==='voice-leave'){leaveVoice(ws);return}
+  if(data.type==='voice-join'){
+    leaveVoice(ws);
+    if(typeof data.channelId!=='string'||!canAccessChannel(ws.user.id,data.channelId)){
+      ws.send(JSON.stringify({type:'voice-denied',error:'Salon inaccessible.'}));return;
+    }
+    ws.voiceRoom=data.channelId;
+    const peers=voicePeers(ws);
+    if(peers.length>=8){ws.voiceRoom=null;ws.send(JSON.stringify({type:'voice-denied',error:'Le vocal est complet.'}));return}
+    const member=peer=>({id:peer.voiceId,name:peer.user.username});
+    ws.send(JSON.stringify({type:'voice-ready',channelId:ws.voiceRoom,peers:peers.map(member)}));
+    for(const peer of peers)peer.send(JSON.stringify({type:'voice-member',peer:member(ws)}));
+    return;
+  }
+  if(data.type!=='voice-signal'||!ws.voiceRoom)return;
+  const peer=voicePeers(ws).find(item=>item.voiceId===data.to);
+  if(!peer||!canAccessChannel(ws.user.id,ws.voiceRoom)||!canAccessChannel(peer.user.id,ws.voiceRoom))return;
+  const signal=data.signal;
+  if(!signal||typeof signal!=='object')return;
+  if(!(['offer','answer'].includes(signal.type)&&typeof signal.sdp==='string') && typeof signal.candidate!=='string')return;
+  peer.send(JSON.stringify({type:'voice-signal',from:ws.voiceId,signal}));
+}
 wss.on('connection',ws=>{
+  ws.voiceId=randomUUID();ws.once('close',()=>leaveVoice(ws));
   ws.send(JSON.stringify({type:'ready'}));
   ws.on('message',raw=>{
     let data;try{data=JSON.parse(raw.toString())}catch{return}
     if(!data||typeof data!=='object'||Array.isArray(data))return;
+    if(typeof data.type==='string'&&data.type.startsWith('voice-')){voiceEvent(ws,data);return}
     if(data.type==='subscribe' && (typeof data.channelId==='string'||typeof data.conversationId==='string')) {
       const channelId=data.channelId,conversationId=data.conversationId;
       if ((channelId!==undefined && typeof channelId!=='string') || (conversationId!==undefined && typeof conversationId!=='string') || Boolean(channelId)===Boolean(conversationId))return;

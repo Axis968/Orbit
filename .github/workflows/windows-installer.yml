@@ -20,6 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Verify bidirectional WebRTC audio
+        run: .\\node_modules\\.bin\\electron.cmd scripts/check-voice.cjs
       - name: Build Windows installer
         run: npm run dist:win -- --publish never
       - name: Install and launch Orbit
@@ -50,4 +52,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          gh release create "v$version" "release/Orbit-Setup-$version-x64.exe" --target "${{ github.sha }}" --title "Orbit $version" --notes "Correctifs Windows pour les dialogues, la messagerie en temps réel, la recherche et la conservation du thème au redémarrage. Installateur x64 non signé."
+          gh release create "v$version" "release/Orbit-Setup-$version-x64.exe" --target "${{ github.sha }}" --title "Orbit $version" --notes "Vocal WebRTC dans les salons avec contrôle du micro et participants en direct. Installateur x64 non signé."
