@@ -65,3 +65,7 @@ body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 .settings-nav{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px}.settings-nav button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent)}.settings-panel{display:grid;gap:14px}.settings-panel>button{text-align:start}.settings-panel label{justify-content:space-between}
 
 #workspaceContent .history-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));align-items:center}.history-filters select{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px}
+
+body .message .message-body p{font-size:var(--reading-size,14px)}
+body.compact-messages .message{padding-block:3px;margin-block:0}
+body.compact-messages .message .avatar{width:26px;height:26px}

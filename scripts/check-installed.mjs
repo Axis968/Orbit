@@ -75,6 +75,7 @@ try {
     await wait("Array.from(document.querySelectorAll('#channelList button')).some(b=>b.textContent.includes('controle'))");
     await evaluate("Array.from(document.querySelectorAll('#channelList button')).find(b=>b.textContent.includes('controle')).click()");
     await wait(countMessage('Installation vérifiée')+'===1');
+    await wait("getComputedStyle(document.querySelector('.message-body p')).fontSize==='18px' && document.body.classList.contains('compact-messages')");
     await wait(el('messageText')+".value==='Brouillon persistant'");
     await click('openNotes');await wait("document.querySelector('#workspaceContent textarea')?.value==='Note Windows'");await click('closeWorkspace');
     console.log('PASS Restart restored account, channel history and theme');
@@ -113,6 +114,8 @@ try {
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
     await click('openAppearance');
+    await evaluate("const slider=document.getElementById('readingSize');slider.value='18';slider.dispatchEvent(new Event('input'));document.getElementById('compactMessages').click()");
+    await wait("getComputedStyle(document.querySelector('.message-body p')).fontSize==='18px' && getComputedStyle(document.querySelector('.message')).paddingTop==='3px'");
     await evaluate("Array.from(document.querySelectorAll('.settings-nav button')).find(b=>b.textContent==='Compte').click()");
     await evaluate("Array.from(document.querySelectorAll('#workspaceContent button')).find(b=>b.textContent==='Mon profil').click()");
     await wait("!!document.querySelector('.orbit-card textarea')");

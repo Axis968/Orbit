@@ -218,6 +218,12 @@
   setWidth(cookie('orbit_nav'));document.body.classList.toggle('orbit-focus',cookie('orbit_focus')==='1');
   function accent(color){if(/^#[0-9a-f]{6}$/i.test(color))document.documentElement.style.setProperty('--accent',color)}
   accent(cookie('orbit_accent'));document.documentElement.classList.toggle('amoled',cookie('orbit_black')==='1');
+  function setReadingSize(value){
+    const size=Number(value)||14;
+    document.documentElement.style.setProperty('--reading-size',Math.min(24,Math.max(12,size))+'px');
+  }
+  setReadingSize(cookie('orbit_reading_size'));
+  document.body.classList.toggle('compact-messages',cookie('orbit_compact')==='1');
   by('openAppearance').onclick=()=>{
     open('Réglages');const choices=element('div');choices.className='theme-choices';
     for(const [label,key] of [['Sombre','dark'],['Clair','light'],['AMOLED','black']])choices.append(button(label,()=>{
@@ -226,10 +232,18 @@
     const color=element('input'),label=element('label','Couleur d’accent');color.type='color';color.value=cookie('orbit_accent')||'#9282ff';color.oninput=()=>{accent(color.value);preference('orbit_accent',color.value)};label.append(color);
     const width=element('input'),sizing=element('label','Largeur de navigation');width.type='range';width.min=190;width.max=350;width.value=cookie('orbit_nav')||240;
     width.oninput=()=>{setWidth(width.value);preference('orbit_nav',width.value)};sizing.append(width);
+    const font=element('input'),fontLabel=element('label','Taille du texte des messages');
+    font.id='readingSize';font.type='range';font.min=12;font.max=24;font.value=cookie('orbit_reading_size')||14;
+    const sizeValue=element('output',font.value+' px');fontLabel.append(font,sizeValue);
+    font.oninput=()=>{setReadingSize(font.value);sizeValue.value=font.value+' px';preference('orbit_reading_size',font.value)};
+    const compact=element('input'),compactLabel=element('label','Espacement compact');
+    compact.id='compactMessages';compact.type='checkbox';compact.checked=document.body.classList.contains('compact-messages');
+    compact.onchange=()=>{document.body.classList.toggle('compact-messages',compact.checked);preference('orbit_compact',compact.checked?'1':'0')};
+    compactLabel.append(compact);
     const nav=element('nav'),panel=element('section');
     nav.className='settings-nav';nav.setAttribute('aria-label','Rubriques des réglages');panel.className='settings-panel';
     const sections={
-      Apparence:[choices,label,sizing,button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');preference('orbit_focus',document.body.classList.contains('orbit-focus')?'1':'0');dialog.close()})],
+      Apparence:[choices,label,sizing,fontLabel,compactLabel,button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');preference('orbit_focus',document.body.classList.contains('orbit-focus')?'1':'0');dialog.close()})],
       Compte:[button('Mon profil',()=>window.openMemberProfile(activeUser.username)),button('Sessions du compte',sessions),button('Double authentification',factors),button('Confidentialité et contacts',contacts)],
       Audio:[button('Configurer mes périphériques',()=>{dialog.close();by('callOptions').open=true;by('voiceInput').focus()})]
     };
