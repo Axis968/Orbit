@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
+import {discussionMigration,discussions} from './backend/discussions.mjs';
 import {contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
 import {draftMigration,draftRoutes} from './backend/drafts.mjs';
 import {attachmentMigration,attachmentRoutes} from './backend/attachments.mjs';
@@ -155,7 +156,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -309,6 +310,7 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
+const handleDiscussion=discussions({db,currentUser,json,body,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleContacts=contactRoutes({db,currentUser,json,body,limited});
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
@@ -320,6 +322,7 @@ async function api(req, res, url) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/discussion')return handleDiscussion(req,res,url);
   if(path==='/api/contacts')return handleContacts(req,res);
   if(path==='/api/draft')return handleDraft(req,res,url);
   if(path==='/api/attachments')return handleAttachment(req,res,url);

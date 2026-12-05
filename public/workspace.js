@@ -36,6 +36,42 @@
     try{const data=await request(base);if(!list.isConnected)return;list.replaceChildren(...data.tasks.map(row));add.disabled=false}catch(e){feedback(e.message)}
     form.onsubmit=async e=>{e.preventDefault();if(add.disabled)return;add.disabled=true;try{list.prepend(row(await request(base,{title:input.value})));input.value='';input.focus()}catch(error){feedback(error.message)}finally{add.disabled=false}};
   };
+  window.openDiscussion=async id=>{
+    open('Fil du message');const panel=element('div'),form=element('form'),input=element('input');panel.dataset.thread=id;
+    input.placeholder='Répondre au message';input.setAttribute('aria-label',input.placeholder);input.maxLength=2000;input.required=true;
+    form.append(input,element('button','Répondre'));content.append(panel,form);
+    const url='/api/discussion?id='+encodeURIComponent(id);
+    let revision=0;
+    async function refresh(){
+      const current=++revision;
+      try{
+        const data=await request(url);if(!panel.isConnected||current!==revision)return;
+        panel.replaceChildren(element('blockquote',data.message));
+        for(const emoji of ['👍','❤️','🎉','👀','✅']){
+          const info=data.reactions.find(item=>item.emoji===emoji),item=button(emoji+' '+(info?.total||0),async()=>{await request(url,{action:'react',emoji,enabled:!info?.mine});await refresh()});
+          item.setAttribute('aria-pressed',String(!!info?.mine));panel.append(item);
+        }
+        if(data.manage)panel.append(button(data.pinned?'Désépingler':'Épingler',async()=>{await request(url,{action:'pin',enabled:!data.pinned});await refresh()}));
+        for(const reply of data.replies){const row=element('p');row.append(element('strong',reply.username+' '),document.createTextNode(reply.body));panel.append(row)}
+      }catch(e){if(panel.isConnected)feedback(e.message)}
+    }
+    panel.onrefresh=refresh;
+    form.onsubmit=async e=>{e.preventDefault();const text=input.value;try{await request(url,{action:'reply',text});if(input.value===text)input.value='';await refresh()}catch(error){feedback(error.message)}};
+    await refresh();
+  };
+  document.addEventListener('orbit-discussion',event=>{const panel=content.firstElementChild;if(dialog.open&&panel?.dataset.thread===event.detail)panel.onrefresh()});
+  by('openHistorySearch').onclick=()=>{
+    const room=currentRoom();if(!room)return;open('Rechercher dans la conversation');
+    const form=element('form'),query=element('input'),author=element('input'),pins=element('input'),label=element('label','Messages épinglés '),list=element('div');
+    pins.type='checkbox';label.append(pins);query.placeholder='Texte du message';author.placeholder='Pseudonyme exact';for(const input of [query,author])input.setAttribute('aria-label',input.placeholder);
+    form.append(query,author,label,element('button','Rechercher'));content.append(form,list);
+    let version=0;form.onsubmit=async e=>{e.preventDefault();const current=++version;
+      try{const data=await request('/api/discussion?'+new URLSearchParams({...room,q:query.value,author:author.value,pins:pins.checked?'1':'0'}));
+        if(!list.isConnected||current!==version)return;list.replaceChildren(...data.rows.map(row=>button(row.username+' · '+row.body,()=>window.openDiscussion(row.id))));
+        feedback(data.rows.length?data.rows.length+' résultat(s), maximum 100.':'Aucun résultat.');
+      }catch(error){feedback(error.message)}
+    };query.focus();
+  };
   async function contacts(){
     open('Contacts et confidentialité');
     const list=element('div');content.append(list);feedback('Chargement…');

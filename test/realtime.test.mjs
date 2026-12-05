@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8]);
   migrated.close();
 });
 
@@ -145,7 +145,15 @@ test('community membership, channel permissions, realtime messages, and persiste
   assert.equal((await upload(png,b.cookie)).status,403);
   assert.equal((await upload(Buffer.from('plain text'),ownerCookie)).status,415);
   const uploaded=await upload(png,ownerCookie);assert.equal(uploaded.status,201);
-  const download=running.url+'/api/attachments?id='+(await uploaded.json()).message.id;
+  const mediaId=(await uploaded.json()).message.id;
+  const download=running.url+'/api/attachments?id='+mediaId;
+  const thread='/api/discussion?id='+mediaId;
+  const change=data=>api(running.url,thread,{method:'POST',cookie:ownerCookie,body:data});
+  assert.equal((await api(running.url,thread,{cookie:b.cookie})).response.status,404);
+  await change({action:'reply',text:'Sur cette image'});await change({action:'react',emoji:'👍',enabled:true});await change({action:'react',emoji:'👍',enabled:true});await change({action:'pin',enabled:true});
+  const detail=(await api(running.url,thread,{cookie:ownerCookie})).data;
+  assert.equal(detail.replies[0].body,'Sur cette image');assert.equal(detail.reactions[0].total,1);assert.equal(detail.pinned,true);
+  assert.equal((await api(running.url,'/api/discussion?channelId='+outsiderChannel.id+'&q=test&author=OwnerTest&pins=1',{cookie:ownerCookie})).data.rows[0].id,mediaId);
   assert.equal((await fetch(download,{headers:{cookie:'orbit_session='+b.cookie}})).status,404);
   assert.deepEqual(Buffer.from(await (await fetch(download,{headers:{cookie:'orbit_session='+ownerCookie}})).arrayBuffer()),png);
   const draft='/api/draft?channelId='+outsiderChannel.id;
