@@ -1,13 +1,16 @@
 const OrbitVoice=(()=>{
   const el=id=>document.getElementById(id);
   let socket,channelId,stream,joining=false,generation=0;
-  const peers=new Map();let iceServers=[],camera=null,cameraBusy=false;
+  const peers=new Map();let iceServers=[],camera=null,cameraBusy=false,sourceKind=null;
   function send(data){const ws=socket();if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
   function status(text){el('voiceStatus').textContent=text}
   function buttons(){
+    el('voiceScreen').hidden=!stream||!navigator.mediaDevices?.getDisplayMedia;
+    el('voiceScreen').textContent=camera&&sourceKind==='screen'?'Arrêter le partage':'Partager l’écran';
+    el('voiceScreen').disabled=cameraBusy||!!camera&&sourceKind!=='screen';
     el('voiceCamera').hidden=!stream;
-    el('voiceCamera').disabled=cameraBusy;
-    el('voiceCamera').textContent=camera?'Arrêter la caméra':'Caméra';
+    el('voiceCamera').disabled=cameraBusy||!!camera&&sourceKind==='screen';
+    el('voiceCamera').textContent=camera&&sourceKind==='camera'?'Arrêter la caméra':'Caméra';
     el('voiceBar').hidden=!channelId;
     el('voiceJoin').hidden=!!stream;el('voiceJoin').disabled=joining;
     el('voiceLeave').hidden=!stream;el('voiceMute').hidden=!stream;
@@ -35,17 +38,17 @@ const OrbitVoice=(()=>{
       buttons();status('Connexion au vocal…');
     }catch(error){if(generation===current){reset();status(error.name==='NotAllowedError'?'Accès au microphone refusé.':'Microphone ou connexion indisponible.')}}
   }
-  async function toggleCamera(){
+  async function toggleCamera(kind='camera'){
     if(!stream||cameraBusy)return;
     const version=generation;
     cameraBusy=true;buttons();
     try{
       if(camera){camera.stop();camera=null}
       else{
-        const capture=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}},audio:false});
+        const capture=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}},audio:false});
         const track=capture.getVideoTracks()[0];
         if(version!==generation){track.stop();return}
-        camera=track;track.onended=()=>{if(camera===track)toggleCamera()};
+        sourceKind=kind;camera=track;track.onended=()=>{if(camera===track)toggleCamera()};
       }
       await Promise.all([...peers.values()].map(peer=>peer.videoSender?.replaceTrack(camera)));
       if(version===generation)send({type:'voice-camera',enabled:!!camera});
@@ -57,7 +60,7 @@ const OrbitVoice=(()=>{
     const pc=new RTCPeerConnection({iceServers}),audio=document.createElement('audio'),label=document.createElement('span');
     label.textContent=member.name;el('voicePeers').append(label);audio.autoplay=true;label.append(audio);
     const volume=document.createElement('input');volume.type='range';volume.min=0;volume.max=100;volume.value=100;volume.setAttribute('aria-label','Volume de '+member.name);volume.oninput=()=>{audio.volume=Number(volume.value)/100};label.append(volume);
-    const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.hidden=!member.camera;label.append(video);
+    const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.controls=true;video.hidden=!member.camera;label.append(video);
     const peer={pc,audio,label,video,pending:[],chain:Promise.resolve()};peers.set(member.id,peer);
     for(const track of stream.getTracks())pc.addTrack(track,stream);
     if(offerer)peer.videoSender=pc.addTransceiver(camera||'video',{direction:'sendrecv'}).sender;
@@ -100,7 +103,8 @@ const OrbitVoice=(()=>{
     }catch{if(generation===current)status('Connexion audio interrompue. Quitte puis rejoins le vocal.')}
   }
   function init(getSocket){
-    el('voiceCamera').onclick=toggleCamera;
+    el('voiceScreen').onclick=()=>toggleCamera('screen');
+    el('voiceCamera').onclick=()=>toggleCamera('camera');
     socket=getSocket;buttons();el('voiceJoin').onclick=join;el('voiceLeave').onclick=reset;
     el('voiceMute').onclick=()=>{const track=stream?.getAudioTracks()[0];if(track){track.enabled=!track.enabled;buttons();status(track.enabled?'Micro connecté':'Micro coupé')}};
   }

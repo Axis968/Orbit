@@ -1,7 +1,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { app, BrowserWindow, dialog, utilityProcess } = require('electron');
+const {chooseDisplay}=require('./display-picker.cjs');
+const { app, BrowserWindow, dialog, utilityProcess, desktopCapturer } = require('electron');
 
 if (!app.isPackaged) {
   const devUserData = path.join(__dirname, '..', '.cache', 'user-data');
@@ -55,6 +56,16 @@ function showChat(url) {
     mainWindow.webContents.on('will-navigate', (event, destination) => {
       try { if (new URL(destination).origin !== allowedOrigin) event.preventDefault(); }
       catch { event.preventDefault(); }
+    });
+    const contents=mainWindow.webContents;
+    contents.session.setDisplayMediaRequestHandler(async(request,complete)=>{
+      const trusted=()=>!contents.isDestroyed()&&request.frame===contents.mainFrame&&new URL(contents.getURL()).origin===allowedOrigin;
+      try{
+        if(!request.userGesture||!request.videoRequested||!trusted())return complete({});
+        const sources=await desktopCapturer.getSources({types:['window','screen'],thumbnailSize:{width:0,height:0}});
+        const source=await chooseDisplay(sources,options=>dialog.showMessageBox(mainWindow,options));
+        complete(source&&trusted()?{video:source}:{});
+      }catch(error){log('Partage indisponible',error);complete({})}
     });
     log(`Service prêt: ${url}`);
     mainWindow.loadURL(url).catch(error => showFailure('La fenêtre Orbit n’a pas pu ouvrir le chat.', error));
