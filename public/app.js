@@ -101,6 +101,7 @@ function renderConversations(){
   for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
 function selectConversation(item){
+  resetPage();
   cancelClip();clearTyping();
   OrbitVoice.select('dm:'+item.id);
   activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
@@ -109,6 +110,7 @@ function selectConversation(item){
   loadConversationMessages();
 }
 function selectChannel(item){
+  resetPage();
   cancelClip();clearTyping();
   OrbitVoice.select(item.id);
   activeConversation=null;channel=item;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='forum'?'≡':'#';$('channelName').textContent=item.name;$('channelTopic').textContent=item.topic|| (item.kind==='forum'?'Forum de la communauté':'Salon de discussion Orbit');$('messageText').placeholder=`Écrire dans #${item.name}`;
@@ -157,6 +159,7 @@ function syncSubscription(){
 }
 let historyGeneration=0;
 function refreshHistory(){
+  resetPage();
   clearTyping();
   historyGeneration++;
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
@@ -174,8 +177,8 @@ function connectSocket(){
 const shortTime=new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
 const exactTime=new Intl.DateTimeFormat('fr-FR',{dateStyle:'full',timeStyle:'medium'});
 function addMessage(message,batch=false){
-  if(seenIds.has(message.id))return;seenIds.add(message.id);
-  const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100,row=document.createElement('article');row.className='message';row.tabIndex=0;row.dataset.search=(message.username+' '+message.body).toLocaleLowerCase('fr');row.dataset.time=String(message.createdAt);
+  if((!batch&&browsingHistory)||seenIds.has(message.id))return;seenIds.add(message.id);
+  const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100,row=document.createElement('article');row.className='message';row.tabIndex=0;row.dataset.id=message.id;row.dataset.search=(message.username+' '+message.body).toLocaleLowerCase('fr');row.dataset.time=String(message.createdAt);
   const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=message.username.slice(0,1).toUpperCase();avatar.style.background=`linear-gradient(135deg,${colors[message.username.charCodeAt(0)%colors.length]},#8067cc)`;
   const content=document.createElement('div');content.className='message-body';const byline=document.createElement('div');byline.className='byline';const name=document.createElement('b');name.textContent=message.username;
   const date=new Date(message.createdAt),time=document.createElement('time');time.textContent=shortTime.format(date);time.title=exactTime.format(date);byline.append(name,time);
@@ -209,21 +212,33 @@ function addMessage(message,batch=false){
     const next=[...box.querySelectorAll('.message')].find(item=>Number(item.dataset.time)>message.createdAt);
     box.insertBefore(row,next);
   }else box.append(row);
+  if(!batch&&seenIds.size>150){const first=box.querySelector('.message');seenIds.delete(first.dataset.id);first.remove();$('historyNav').hidden=false;$('olderPage').disabled=false}
   if(!batch){$('status').textContent='';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
 }
-async function loadMessages(quiet=false){
-  if(!activeUser||!channel)return;
-  const generation=historyGeneration,requestedChannel=channel.id;
-  try{const result=await request(`/api/messages?channelId=${encodeURIComponent(requestedChannel)}`);if(generation!==historyGeneration||!activeUser||channel?.id!==requestedChannel)return;
-    const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));
-    $('status').textContent=seenIds.size?'':'Pas encore de messages. Lance la conversation !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight;
-  }catch(error){if(error.message.includes('Sign in')){exitApp(true);return}if(!quiet)$('status').textContent=error.message}
+let pageSequence=0,browsingHistory=false;
+function resetPage(){pageSequence++;browsingHistory=false;$('historyNav').hidden=true;$('newerPage').disabled=true;$('latestPage').disabled=true}
+async function loadPage(direction){
+  const room=currentRoom();if(!room||!activeUser)return;
+  const sequence=++pageSequence,box=$('messages'),params=new URLSearchParams();
+  if(direction){
+    const rows=box.querySelectorAll('.message'),edge=direction==='before'?rows[0]:rows[rows.length-1];if(!edge)return;
+    params.set('direction',direction);params.set('time',edge.dataset.time);params.set('cursor',edge.dataset.id);
+  }
+  const path=room.channelId?'/api/messages':'/api/conversations/'+encodeURIComponent(room.conversationId)+'/messages';
+  if(room.channelId)params.set('channelId',room.channelId);
+  try{
+    const result=await request(path+'?'+params);if(sequence!==pageSequence||!activeUser||JSON.stringify(room)!==JSON.stringify(currentRoom()))return;
+    if(direction&&!result.messages.length){$(direction==='before'?'olderPage':'newerPage').disabled=true;return}
+    if(direction||browsingHistory){box.querySelectorAll('.message').forEach(row=>row.remove());seenIds.clear()}
+    browsingHistory=result.newer;
+    result.messages.forEach(message=>addMessage(message,true));
+    $('historyNav').hidden=!result.older&&!result.newer;$('olderPage').disabled=!result.older;$('newerPage').disabled=!result.newer;$('latestPage').disabled=!result.newer;
+    $('status').textContent=seenIds.size?'':'Pas encore de messages.';applyMessageSearch();box.scrollTop=direction?0:box.scrollHeight;
+  }catch(error){if(sequence===pageSequence)$('status').textContent=error.message}
 }
-async function loadConversationMessages(quiet=false){
-  if(!activeUser||!activeConversation)return;const generation=historyGeneration,requestedId=activeConversation.id;
-  try{const result=await request(`/api/conversations/${encodeURIComponent(requestedId)}/messages`);if(generation!==historyGeneration||!activeUser||activeConversation?.id!==requestedId)return;const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));$('status').textContent=seenIds.size?'':'Pas encore de messages. Dis bonjour !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
-  catch(error){if(error.message.includes('Sign in')){exitApp(true);return}if(!quiet)$('status').textContent=error.message}
-}
+$('olderPage').onclick=()=>loadPage('before');$('newerPage').onclick=()=>loadPage('after');$('latestPage').onclick=()=>loadPage();
+function loadMessages(){return loadPage()}
+function loadConversationMessages(){return loadPage()}
 async function uploadMedia(files){
   const room=currentRoom();if(!room)return;
   for(const file of files){
