@@ -181,6 +181,9 @@ test('community membership, channel permissions, realtime messages, and persiste
   const forbidden=await api(running.url,`/api/messages?channelId=${channel.id}`,{cookie:b.cookie});assert.equal(forbidden.response.status,200);
   const c=await api(running.url,'/api/register',{method:'POST',body:{username:'OtherTest',password:'OrbitPassword2026!'}});assert.equal(c.response.status,201);
   const direct=await api(running.url,'/api/conversations',{method:'POST',cookie:ownerCookie,body:{usernames:['MemberTest']}});assert.equal(direct.response.status,201);const dmId=direct.data.conversation.id;
+  await api(running.url,'/api/conversations/'+dmId+'/messages',{method:'POST',cookie:ownerCookie,body:{body:'@MemberTest @MemberTest @OtherTest'}});
+  const mentions=async cookie=>(await api(running.url,'/api/notifications',{cookie})).data.notifications.filter(item=>item.kind==='mention');
+  assert.equal((await mentions(b.cookie)).length,1);assert.equal((await mentions(c.cookie)).length,0);
   const noDmAccess=await api(running.url,`/api/conversations/${dmId}/messages`,{cookie:c.cookie});assert.equal(noDmAccess.response.status,403);
   socket.send(JSON.stringify({type:'subscribe',conversationId:dmId}));let dmSubscribed=false;while(!dmSubscribed){const [raw]=await once(socket,'message');dmSubscribed=JSON.parse(raw).type==='subscribed'}
   const dmPush=once(socket,'message');const dmPost=await api(running.url,`/api/conversations/${dmId}/messages`,{method:'POST',cookie:b.cookie,body:{body:'En privé'}});assert.equal(dmPost.response.status,201);const dmEvent=JSON.parse((await dmPush)[0]);assert.equal(dmEvent.message.conversationId,dmId);assert.equal(dmEvent.message.body,'En privé');

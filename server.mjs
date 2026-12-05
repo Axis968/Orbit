@@ -238,6 +238,17 @@ function sendToChannel(channelId, event) {
 }
 function sendToConversation(conversationId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.channels.has(`conversation:${conversationId}`))socket.send(payload)}
 function sendToUser(userId,event){const payload=JSON.stringify(event);for(const socket of sockets)if(socket.readyState===WebSocket.OPEN&&socket.user.id===userId)socket.send(payload)}
+function notifyMentions(message){
+  const handles=new Set(Array.from(message.body.matchAll(/(?:^|[^a-zA-Z0-9_@])@([a-zA-Z0-9_]{3,20})(?![a-zA-Z0-9_])/g),match=>match[1].toLowerCase()));
+  for(const name of [...handles].slice(0,10)){
+    const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(name);
+    if(!target||target.username===message.username)continue;
+    if(message.channelId?!canAccessChannel(target.id,message.channelId):!canAccessConversation(target.id,message.conversationId))continue;
+    const event={id:randomUUID(),kind:'mention',body:message.username+' t’a mentionné.',messageId:message.id,createdAt:message.createdAt};
+    db.prepare('INSERT INTO user_notifications(id,user_id,kind,body,message_id,created_at) VALUES(?,?,?,?,?,?)').run(event.id,target.id,event.kind,event.body,event.messageId,event.createdAt);
+    sendToUser(target.id,{type:'notification',notification:event});
+  }
+}
 db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now());
 const hashToken = token => createHash('sha256').update(token).digest('hex');
 const json = (res, status, value, headers={}) => {
@@ -454,6 +465,7 @@ async function api(req, res, url) {
     const result={id:randomUUID(),body:message,createdAt:now(),username:user.username,conversationId};
     db.prepare('INSERT INTO messages(id,channel,conversation_id,user_id,body,created_at) VALUES(?,?,?,?,?,?)').run(result.id,`dm:${conversationId}`,conversationId,user.id,message,result.createdAt);
     sendToConversation(conversationId,{type:'message',message:result});
+    notifyMentions(result);
     return json(res,201,{message:result});
   }
   if (path === '/api/servers' && req.method === 'GET') {
@@ -593,6 +605,7 @@ async function api(req, res, url) {
     db.prepare('INSERT INTO messages(id,channel,channel_id,user_id,body,created_at) VALUES(?,?,?,?,?,?)').run(id,legacy||channelId,channelId,user.id,message,createdAt);
     const result={id,body:message,createdAt,username:user.username,channelId};
     sendToChannel(channelId,{type:'message',message:result});
+    notifyMentions(result);
     return json(res,201,{message:result});
   }
   return json(res,404,{error:'Not found.'});
