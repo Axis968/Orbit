@@ -132,6 +132,7 @@
       if(!card.isConnected)return;feedback('');
       card.className='orbit-card banner-'+data.banner;
       card.append(element('h2',data.username));
+      for(const badge of data.badges)card.append(element('small',badge));
       if(!data.own){
         card.append(element('p',data.status),element('p',data.bio));
         if(serverId)card.append(button('Signaler à la modération',async()=>{
@@ -145,11 +146,12 @@
       const status=field('Statut',element('input'));status.maxLength=80;status.value=data.status;
       const hours=field('Durée du statut',element('select')),banner=field('Bannière',element('select'));
       for(const [key,label] of [[0,'Sans expiration'],[1,'Une heure'],[8,'Huit heures'],[24,'Un jour']])hours.add(new Option(label,key));
-      if(data.expires)hours.value=String([1,8,24].find(h=>h*3600000>=data.expires-Date.now())||24);
+      if(data.expires){hours.add(new Option('Conserver l’échéance','keep'));hours.value='keep'}
+      status.oninput=()=>{if(hours.value==='keep'&&status.value!==data.status)hours.value='1'};
       for(const [key,label] of [['violet','Aurore'],['ocean','Océan'],['ambre','Ambre']])banner.add(new Option(label,key));
       banner.value=data.banner;
       banner.onchange=()=>{card.className='orbit-card banner-'+banner.value};
-      card.append(button('Enregistrer',async()=>{await request('/api/profile',{bio:bio.value,status:status.value,banner:banner.value,hours:Number(hours.value)},'PUT');feedback('Profil enregistré.')}));
+      card.append(button('Enregistrer',async()=>{await request('/api/profile',{bio:bio.value,status:status.value,banner:banner.value,hours:hours.value==='keep'?null:Number(hours.value)},'PUT');feedback('Profil enregistré.')}));
     }catch(error){if(card.isConnected)feedback(error.message)}
   };
   async function contacts(){

@@ -191,6 +191,11 @@ test('community membership, channel permissions, realtime messages, and persiste
   const profile={bio:'Astronomie',status:'En ligne',hours:1,banner:'ocean'};
   assert.equal((await api(running.url,'/api/profile',{method:'PUT',cookie:ownerCookie,body:profile})).response.status,200);
   const visible=(await api(running.url,'/api/profile?username=OwnerTest',{cookie:b.cookie})).data;
+  assert.deepEqual(visible.badges,['Créateur de communauté']);
+  const memberProfile=(await api(running.url,'/api/profile?username=MemberTest',{cookie:ownerCookie})).data;
+  assert.deepEqual(memberProfile.badges,[]);
+  await api(running.url,'/api/profile',{method:'PUT',cookie:ownerCookie,body:{...profile,bio:'Météores',hours:null}});
+  assert.equal((await api(running.url,'/api/profile',{cookie:ownerCookie})).data.expires,visible.expires);
   assert.equal(visible.bio,'Astronomie');assert.equal(visible.own,false);assert.ok(visible.expires>Date.now());
   assert.equal((await api(running.url,'/api/profile',{method:'PUT',cookie:b.cookie,body:{...profile,banner:'inconnue'}})).response.status,400);
   const contact=(cookie,data)=>api(running.url,'/api/contacts',{cookie,method:'POST',body:data});
