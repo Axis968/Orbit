@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101117"><title>Orbit — espace de discussion</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script></head>
+<body>
+<section id="auth" class="auth-shell">
+  <div class="auth-card">
+    <div class="logo">o</div>
+    <p class="eyebrow">TON ESPACE, TES COMMUNAUTÉS</p>
+    <h1 id="authTitle">Content de te revoir.</h1><p id="authIntro" class="sub">Connecte-toi pour retrouver ta communauté.</p>
+    <form id="authForm">
+      <label for="username">Nom d’utilisateur</label><input id="username" name="username" minlength="3" maxlength="20" autocomplete="username" required placeholder="ex : Henri_42">
+      <label for="password">Mot de passe</label><input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required placeholder="12 caractères minimum">
+      <div id="authError" class="error" role="alert"></div><button id="authSubmit" class="primary" type="submit">Se connecter <span>→</span></button>
+    </form>
+    <p class="switch" id="authSwitch">Nouveau ici ? <button type="button">Créer un compte</button></p>
+    <p class="privacy">Tes messages et ton compte sont stockés sur le serveur de cette application.</p>
+  </div>
+</section>
+<div id="app" class="app hidden">
+  <aside class="rail"><div class="mark">o</div><div class="rail-line"></div><div id="serverList" class="server-list" aria-label="Communautés"></div><button id="createServer" class="server add" title="Créer une communauté" aria-label="Créer une communauté">＋</button><button id="joinServer" class="server join" title="Rejoindre par invitation" aria-label="Rejoindre une communauté">↗</button></aside>
+  <aside class="sidebar"><header class="workspace"><span id="serverName">Communauté</span><button id="manageRoles" class="mini-add" title="Gérer les rôles" aria-label="Gérer les rôles">♙</button><button id="createInvite" class="mini-add" title="Créer une invitation" aria-label="Créer une invitation">↗</button><small>ESPACE ORBIT</small></header><div class="side-search">Les communautés auxquelles tu as accès</div><nav class="channels"><div class="section-label channel-section"><span>MESSAGES DIRECTS</span><button id="createConversation" class="mini-add" title="Nouvelle conversation" aria-label="Nouvelle conversation">＋</button></div><div id="conversationList"></div><div class="section-label channel-section"><span>SALONS</span><button id="createChannel" class="mini-add" title="Créer un salon" aria-label="Créer un salon">＋</button></div><div id="channelList"></div></nav><footer class="profile"><div id="profileAvatar" class="avatar">O</div><div class="profile-text"><b id="currentName">Compte</b><small>Connecté</small></div><button id="logout" title="Se déconnecter">↪</button></footer></aside>
+  <main class="chat"><header class="chat-head"><button id="mobileNavToggle" class="mobile-nav-toggle" aria-label="Afficher les salons">☰</button><div id="channelGlyph" class="hash">#</div><div><h2 id="channelName">général</h2><p id="channelTopic">Salon de discussion Orbit</p></div><div id="connectionState" class="connection-state">Connexion…</div><button id="notifications" class="mini-add" title="Notifications" aria-label="Notifications">♧</button></header><div id="messages" class="messages" aria-live="polite"><div class="welcome"><div class="welcome-icon">✦</div><h1 id="welcomeTitle">Bienvenue sur Orbit</h1><p>Présente-toi, partage tes idées et fais connaissance. Pense à rester sympa avec tout le monde.</p></div><div id="status" class="status">Chargement des messages…</div></div><form id="messageForm" class="message-form"><input id="messageText" maxlength="2000" placeholder="Écrire dans #général" autocomplete="off" required><button class="send" title="Envoyer" aria-label="Envoyer">↑</button></form><div class="footnote">N’envoie pas d’informations personnelles dans les salons publics.</div></main>
+  <aside class="members"><div class="member-heading">MEMBRES</div><div id="memberList" class="member-list"></div><div id="memberNote" class="member-note"></div></aside>
+</div><div id="toast" class="toast" role="status"></div>
+</body></html>

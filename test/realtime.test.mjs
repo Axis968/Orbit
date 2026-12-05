@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import WebSocket from 'ws';
+import { DatabaseSync } from 'node:sqlite';
+
+const root=new URL('..',import.meta.url).pathname.replace(/^\//,'').replaceAll('/','\\');
+const originFor=url=>new URL(url).origin;
+function lanPost(url,host,origin,username){
+  const target=new URL(url);
+  return new Promise((resolve,reject)=>{
+    const request=httpRequest({hostname:target.hostname,port:target.port,path:'/api/register',method:'POST',headers:{host,origin,'content-type':'application/json'}},response=>{
+      response.resume();response.once('end',()=>resolve({status:response.statusCode,cookie:response.headers['set-cookie']?.[0]?.match(/orbit_session=([^;]+)/)?.[1]}));
+    });
+    request.once('error',reject);request.end(JSON.stringify({username,password:'OrbitPassword2026!'}));
+  });
+}
+async function startServer(dataDir,{lan=false}={}){
+  const child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:'0',HOST:'127.0.0.1',LAN_MODE:lan?'1':'0',APP_DATA_DIR:dataDir,NODE_ENV:'development'},stdio:['ignore','pipe','pipe']});
+  let output='';
+  const url=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error(`Server did not start. ${output}`)),10000);
+    child.stdout.on('data',chunk=>{output+=chunk.toString();const match=output.match(/Orbit is running at (http:\/\/127\.0\.0\.1:\d+)/);if(match){clearTimeout(timer);resolve(match[1])}});
+    child.stderr.on('data',chunk=>{output+=chunk.toString()});
+    child.once('exit',code=>{clearTimeout(timer);reject(new Error(`Server exited ${code}. ${output}`))});
+  });
+  return {child,url};
+}
+
+test('LAN mode accepts same-origin private-network clients and rejects cross-origin writes',async t=>{
+  const dataDir=await mkdtemp(join(tmpdir(),'orbit-lan-test-'));
+  const running=await startServer(dataDir,{lan:true});
+  t.after(async()=>{await stopServer(running.child);await rm(dataDir,{recursive:true,force:true})});
+  const port=new URL(running.url).port;
+  const lanOrigin=`http://192.168.1.50:${port}`;
+  const joined=await lanPost(running.url,`192.168.1.50:${port}`,lanOrigin,'LanMember');
+  assert.equal(joined.status,201,'A client using the host PC private IPv4 address should be able to sign up.');
+  assert.ok(joined.cookie);
+  const ws=new WebSocket(running.url.replace('http:','ws:')+'/socket',{origin:lanOrigin,headers:{host:`192.168.1.50:${port}`,cookie:`orbit_session=${joined.cookie}`}});
+  t.after(()=>ws.close());
+  await once(ws,'open');
+  assert.equal(JSON.parse((await once(ws,'message'))[0]).type,'ready','LAN clients should receive realtime WebSocket events.');
+  const rejected=await lanPost(running.url,`192.168.1.50:${port}`,`http://192.168.1.51:${port}`,'BadOrigin');
+  assert.equal(rejected.status,403,'Writes from an origin different from the requested host must be rejected.');
+  const publicHost=await lanPost(running.url,`8.8.8.8:${port}`,`http://8.8.8.8:${port}`,'PublicHost');
+  assert.equal(publicHost.status,403,'LAN mode must not accept public IP host headers.');
+});
+
+test('versioned migration preserves messages from the legacy SQLite schema',async t=>{
+  const dataDir=await mkdtemp(join(tmpdir(),'orbit-migration-test-'));
+  const legacy=new DatabaseSync(join(dataDir,'orbit.sqlite'));
+  legacy.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE COLLATE NOCASE,password_hash BLOB NOT NULL,password_salt BLOB NOT NULL,created_at INTEGER NOT NULL);
+    CREATE TABLE messages(id TEXT PRIMARY KEY,channel TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at INTEGER NOT NULL);
+    INSERT INTO users VALUES('legacy-user','LegacyUser',X'00',X'00',1);
+    INSERT INTO messages VALUES('legacy-message','general','legacy-user','Message conservé',2);`);
+  legacy.close();
+  const running=await startServer(dataDir);
+  t.after(async()=>{await stopServer(running.child);await rm(dataDir,{recursive:true,force:true})});
+  const migrated=new DatabaseSync(join(dataDir,'orbit.sqlite'));
+  const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
+  assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
+  assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3]);
+  migrated.close();
+});
+
+test('custom roles and per-channel permissions are enforced by the API',async t=>{
+  const dataDir=await mkdtemp(join(tmpdir(),'orbit-roles-test-'));
+  const running=await startServer(dataDir);
+  t.after(async()=>{await stopServer(running.child);await rm(dataDir,{recursive:true,force:true})});
+  const owner=await api(running.url,'/api/register',{method:'POST',body:{username:'RoleOwner',password:'OrbitPassword2026!'}});
+  const member=await api(running.url,'/api/register',{method:'POST',body:{username:'RoleMember',password:'OrbitPassword2026!'}});
+  const server=(await api(running.url,'/api/servers',{cookie:owner.cookie})).data.servers[0];
+  const channel=server.channels[0];
+  const roleResponse=await api(running.url,`/api/servers/${server.id}/roles`,{method:'POST',cookie:owner.cookie,body:{name:'Lecteur',permissions:{view_channel:true,send_messages:true}}});
+  assert.equal(roleResponse.response.status,201,roleResponse.data.error);const role=roleResponse.data.role;
+  const assigned=await api(running.url,`/api/servers/${server.id}/roles/${role.id}/members`,{method:'POST',cookie:owner.cookie,body:{username:'RoleMember'}});assert.equal(assigned.response.status,200,assigned.data.error);
+  const acl=await api(running.url,`/api/channels/${channel.id}/permissions`,{method:'PUT',cookie:owner.cookie,body:{roleId:role.id,permissions:{view_channel:false,send_messages:false}}});assert.equal(acl.response.status,200,acl.data.error);
+  const hidden=await api(running.url,`/api/messages?channelId=${channel.id}`,{cookie:member.cookie});assert.equal(hidden.response.status,403);
+  const hiddenList=await api(running.url,'/api/servers',{cookie:member.cookie});assert.equal(hiddenList.data.servers[0].channels.some(item=>item.id===channel.id),false);
+  const restoreView=await api(running.url,`/api/channels/${channel.id}/permissions`,{method:'PUT',cookie:owner.cookie,body:{roleId:role.id,permissions:{view_channel:true,send_messages:false}}});assert.equal(restoreView.response.status,200);
+  const deniedSend=await api(running.url,'/api/messages',{method:'POST',cookie:member.cookie,body:{channelId:channel.id,body:'Accès bloqué'}});assert.equal(deniedSend.response.status,403);
+  const ownerOnly=await api(running.url,`/api/channels/${channel.id}/permissions`,{method:'PUT',cookie:member.cookie,body:{roleId:role.id,permissions:{send_messages:true}}});assert.equal(ownerOnly.response.status,403);
+});
+
+test('message reminders are delivered once and persist as notifications',async t=>{
+  const dataDir=await mkdtemp(join(tmpdir(),'orbit-reminder-test-'));
+  const running=await startServer(dataDir);
+  t.after(async()=>{await stopServer(running.child);await rm(dataDir,{recursive:true,force:true})});
+  const owner=await api(running.url,'/api/register',{method:'POST',body:{username:'ReminderOwner',password:'OrbitPassword2026!'}});
+  const server=(await api(running.url,'/api/servers',{cookie:owner.cookie})).data.servers[0],channel=server.channels[0];
+  const posted=await api(running.url,'/api/messages',{method:'POST',cookie:owner.cookie,body:{channelId:channel.id,body:'Rendez-vous à 18 h'}});assert.equal(posted.response.status,201);
+  const reminder=await api(running.url,'/api/reminders',{method:'POST',cookie:owner.cookie,body:{messageId:posted.data.message.id,remindAt:Date.now()+15_000}});assert.equal(reminder.response.status,201,reminder.data.error);
+  const invalid=await api(running.url,'/api/reminders',{method:'POST',cookie:owner.cookie,body:{messageId:posted.data.message.id,remindAt:Date.now()+1000}});assert.equal(invalid.response.status,400);
+  let notifications=[];const until=Date.now()+24_000;
+  while(Date.now()<until){notifications=(await api(running.url,'/api/notifications',{cookie:owner.cookie})).data.notifications;if(notifications.some(item=>item.kind==='reminder'))break;await new Promise(resolve=>setTimeout(resolve,300))}
+  const delivered=notifications.filter(item=>item.kind==='reminder');assert.equal(delivered.length,1);assert.match(delivered[0].body,/Rendez-vous à 18 h/);
+  await api(running.url,'/api/notifications/read',{method:'POST',cookie:owner.cookie,body:{}});
+  const read=(await api(running.url,'/api/notifications',{cookie:owner.cookie})).data.notifications.find(item=>item.id===delivered[0].id);assert.ok(read.readAt);
+});
+async function stopServer(child){if(child.exitCode!==null)return;child.kill();await Promise.race([once(child,'exit'),new Promise(resolve=>setTimeout(resolve,3000))])}
+async function api(url,path,{method='GET',cookie,body}={}){
+  const response=await fetch(url+path,{method,headers:{...(cookie?{cookie:`orbit_session=${cookie}`} :{}),...(method==='POST'?{origin:originFor(url),'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  return {response,data:await response.json(),cookie:response.headers.get('set-cookie')?.match(/orbit_session=([^;]+)/)?.[1]};
+}
+function wsConnect(url,cookie){return new Promise((resolve,reject)=>{const ws=new WebSocket(url.replace('http:','ws:')+'/socket',{origin:originFor(url),headers:{cookie:`orbit_session=${cookie}`}});const timeout=setTimeout(()=>reject(new Error('WebSocket handshake timed out')),5000);ws.once('open',()=>{clearTimeout(timeout);resolve(ws)});ws.once('error',error=>{clearTimeout(timeout);reject(error)})})}
+
+test('community membership, channel permissions, realtime messages, and persistence',async t=>{
+  const dataDir=await mkdtemp(join(tmpdir(),'orbit-test-'));let running;
+  t.after(async()=>{if(running)await stopServer(running.child);await rm(dataDir,{recursive:true,force:true})});
+  running=await startServer(dataDir);
+  const a=await api(running.url,'/api/register',{method:'POST',body:{username:'OwnerTest',password:'OrbitPassword2026!'}});
+  assert.equal(a.response.status,201);const ownerCookie=a.cookie;assert.ok(ownerCookie);
+  const identity=await api(running.url,'/api/me',{cookie:ownerCookie});assert.ok(identity.data.user,'New session cookie was not accepted.');
+  const initial=await api(running.url,'/api/servers',{cookie:ownerCookie});assert.equal(initial.response.status,200,initial.data.error);assert.equal(initial.data.servers.length,1);
+  assert.equal(initial.data.servers[0].role,'owner');const server=initial.data.servers[0];
+  const b=await api(running.url,'/api/register',{method:'POST',body:{username:'MemberTest',password:'OrbitPassword2026!'}});assert.equal(b.response.status,201);
+  const denied=await api(running.url,`/api/servers/${server.id}/channels`,{method:'POST',cookie:b.cookie,body:{name:'restricted'}});assert.equal(denied.response.status,403);
+  const outsiderServer=await api(running.url,'/api/servers',{method:'POST',cookie:ownerCookie,body:{name:'Espace privé'}});assert.equal(outsiderServer.response.status,201);
+  const outsiderChannel=outsiderServer.data.server.channels[0];const noAccess=await api(running.url,`/api/messages?channelId=${outsiderChannel.id}`,{cookie:b.cookie});assert.equal(noAccess.response.status,403);
+  const invite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{}});assert.equal(invite.response.status,201);
+  const joined=await api(running.url,`/api/invites/${invite.data.invite.code}/join`,{method:'POST',cookie:b.cookie,body:{}});assert.equal(joined.response.status,200);
+  const inviteAccess=await api(running.url,`/api/messages?channelId=${outsiderChannel.id}`,{cookie:b.cookie});assert.equal(inviteAccess.response.status,200);
+  const created=await api(running.url,`/api/servers/${server.id}/channels`,{method:'POST',cookie:ownerCookie,body:{name:'real-time'}});assert.equal(created.response.status,201);const channel=created.data.channel;
+  const socket=await wsConnect(running.url,ownerCookie);t.after(()=>socket.close());
+  const ready=await once(socket,'message');assert.equal(JSON.parse(ready[0]).type,'ready');
+  socket.send(JSON.stringify({type:'subscribe',channelId:channel.id}));
+  let subscribed=false;while(!subscribed){const [raw]=await once(socket,'message');subscribed=JSON.parse(raw).type==='subscribed'}
+  const pushed=once(socket,'message');const posted=await api(running.url,'/api/messages',{method:'POST',cookie:b.cookie,body:{channelId:channel.id,body:'Message temps réel'}});
+  assert.equal(posted.response.status,201);const event=JSON.parse((await pushed)[0]);assert.equal(event.type,'message');assert.equal(event.message.body,'Message temps réel');
+  const forbidden=await api(running.url,`/api/messages?channelId=${channel.id}`,{cookie:b.cookie});assert.equal(forbidden.response.status,200);
+  const c=await api(running.url,'/api/register',{method:'POST',body:{username:'OtherTest',password:'OrbitPassword2026!'}});assert.equal(c.response.status,201);
+  const direct=await api(running.url,'/api/conversations',{method:'POST',cookie:ownerCookie,body:{usernames:['MemberTest']}});assert.equal(direct.response.status,201);const dmId=direct.data.conversation.id;
+  const noDmAccess=await api(running.url,`/api/conversations/${dmId}/messages`,{cookie:c.cookie});assert.equal(noDmAccess.response.status,403);
+  socket.send(JSON.stringify({type:'subscribe',conversationId:dmId}));let dmSubscribed=false;while(!dmSubscribed){const [raw]=await once(socket,'message');dmSubscribed=JSON.parse(raw).type==='subscribed'}
+  const dmPush=once(socket,'message');const dmPost=await api(running.url,`/api/conversations/${dmId}/messages`,{method:'POST',cookie:b.cookie,body:{body:'En privé'}});assert.equal(dmPost.response.status,201);const dmEvent=JSON.parse((await dmPush)[0]);assert.equal(dmEvent.message.conversationId,dmId);assert.equal(dmEvent.message.body,'En privé');
+  const group=await api(running.url,'/api/conversations',{method:'POST',cookie:ownerCookie,body:{usernames:['MemberTest','OtherTest'],name:'Groupe de test'}});assert.equal(group.response.status,201);assert.equal(group.data.conversation.kind,'group');
+  socket.close();await stopServer(running.child);running=null;
+  const restarted=await startServer(dataDir);running=restarted;
+  const login=await api(restarted.url,'/api/login',{method:'POST',body:{username:'OwnerTest',password:'OrbitPassword2026!'}});assert.equal(login.response.status,200);
+  const persisted=await api(restarted.url,`/api/messages?channelId=${channel.id}`,{cookie:login.cookie});assert.equal(persisted.response.status,200);assert.equal(persisted.data.messages.at(-1).body,'Message temps réel');
+});

@@ -1,13 +1,50 @@
-# Orbit 1.3.0
+# Orbit pour Windows
 
-Orbit is an Electron-based community chat application. The complete project source is provided in `Orbit-1.3.0-source.zip` in this repository.
+Orbit est une application Electron avec un service Node.js local et une base SQLite persistante. L’application fonctionne hors hébergement : ses comptes, communautés et messages sont enregistrés sur le PC qui l’exécute.
 
-## Build from source
+## Construire l’installateur Windows
 
-- Install Node.js 22 or newer.
-- Run `npm ci`.
-- Run `npm test` to execute the backend test suite.
-- Run `npm start` to launch the desktop app.
-- On Windows, run `build-windows.ps1` to build the NSIS installer.
+Avec Node.js installé sur Windows :
 
-The Windows installer was generated, but startup could not be confirmed in the build environment.
+```powershell
+npm install
+.\build-windows.ps1
+```
+
+Le setup `.exe` est généré dans `release`. L’installateur cible une installation par utilisateur, crée les raccourcis du bureau et du menu Démarrer, et conserve les données après désinstallation. Le fichier n’est pas signé avec un certificat d’éditeur. Pour lancer la version de développement : `npm start`.
+
+## Fonctions opérationnelles
+
+- Inscription et connexion locales avec mots de passe hachés via `scrypt`, sessions HTTP-only et limitation des tentatives.
+- Communautés et salons persistants (texte et type forum), création de communauté, rôles propriétaire/admin/membre et vérification des accès côté serveur.
+- Invitations limitées à 7 jours et 10 utilisations, avec adhésion vérifiée.
+- Historique des 100 derniers messages de chaque salon et diffusion des nouveaux messages via WebSocket authentifié.
+- Conversations privées et groupes avec participants vérifiés, historique et diffusion WebSocket.
+- Liste des membres et interface réorganisée pour les petits écrans.
+- Données conservées dans `%APPDATA%\Orbit` dans l’application installée.
+
+## Discuter sur le même réseau sans HTTPS
+
+Orbit peut fonctionner en hôte sur un réseau local de confiance, sans domaine ni certificat HTTPS. Sur le PC qui gardera les données, démarre Orbit avec l’argument `--host-lan` (dans les propriétés du raccourci Orbit, ajoute `--host-lan` dans le champ **Cible**, après le chemin de `Orbit.exe`). En développement, utilise `npm run start:lan`. Le serveur écoute sur le port TCP `3210` et Orbit affiche les adresses à partager.
+
+Sur les autres PC ou téléphones connectés au même Wi‑Fi, ouvre une des adresses affichées dans un navigateur. Chacun crée son compte sur le même serveur Orbit et voit les mêmes communautés et messages. L’hôte doit rester allumé et Orbit doit rester ouvert. Si Windows demande l’accès au réseau, autorise Orbit uniquement sur un réseau privé de confiance. Ne configure pas de redirection de port sur le routeur et ne partage pas cette adresse hors du réseau local.
+
+Le HTTP local n’est pas chiffré : les personnes capables d’observer ce réseau pourraient lire le trafic. Utilise seulement un Wi‑Fi de confiance. Ce mode ne permet pas de joindre quelqu’un depuis un autre réseau. Pour cela, il faudra un serveur accessible à distance avec une connexion chiffrée (HTTPS/WSS ou un réseau privé chiffré).
+
+## Limites actuelles
+
+Cette version est un socle local, pas encore l’ensemble du produit demandé. En mode normal, les comptes restent sur un seul PC. Le mode hôte LAN partage ces comptes entre les appareils du même réseau, mais ne synchronise rien entre réseaux. Un code d’invitation ne permet de joindre qu’une communauté hébergée par le même service Orbit.
+
+Les appels vocaux/vidéo, le partage d’écran, les véritables posts et réponses de forum/threads, les rôles personnalisés, la modération, les bots, les notifications, la recherche, les pièces jointes et les événements ne sont pas encore implémentés. Le type « forum » est enregistré, mais les messages de ce type utilisent encore le flux de messages courant.
+
+Avant une mise en ligne, il faudra ajouter l’hébergement HTTPS/WSS, la sauvegarde et restauration de base, la récupération de compte et les protections d’exploitation adaptées. WebRTC à plusieurs participants demandera aussi une infrastructure de relais TURN.
+
+## Vérification
+
+Lance les tests d’intégration avec `npm test`. Ils démarrent un serveur temporaire et vérifient l’authentification, les rôles, la création de salons et d’invitations, les accès privés aux conversations, les événements WebSocket et la persistance après redémarrage.
+
+## Technologies
+
+- Electron pour l’application de bureau Windows.
+- Node.js, SQLite et WebSocket pour le serveur local.
+- `electron-builder` et NSIS pour le setup Windows.

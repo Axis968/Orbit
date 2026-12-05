@@ -1,0 +1,49 @@
+name: Windows installer
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run backend tests
+        run: npm test
+
+      - name: Build Windows installer
+        run: npm run dist:win
+
+      - name: Publish installer
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3.0-secure-start-fix
+          target_commitish: ${{ github.sha }}
+          name: Orbit 1.3.0 – correctif du démarrage sécurisé
+          body: |
+            Installateur Windows 64 bits construit depuis le code source publié.
+
+            Ce build inclut le correctif qui permet à l’application de recevoir le signal de démarrage du service local.
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: release/Orbit-Setup-1.3.0-x64.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
