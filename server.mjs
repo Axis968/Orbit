@@ -1,3 +1,4 @@
+import {passwordDigest} from './backend/password.mjs';
 import {messageActions} from './backend/message-actions.mjs';
 import {workspaceMigration,workspaceRoutes} from './backend/workspace.mjs';
 import { createServer } from 'node:http';
@@ -6,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
-import { randomBytes, randomUUID, createHmac, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -303,9 +304,7 @@ function makeSession(userId) {
 }
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
-function passwordDigest(password, salt) {
-  return scryptSync(password, salt, 64, { N:32768, r:8, p:1, maxmem:64*1024*1024 });
-}
+
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
 const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID});
 async function api(req, res, url) {
@@ -333,7 +332,7 @@ async function api(req, res, url) {
     const data = await body(req), username = String(data.username || '').trim(), password = String(data.password || '');
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) return json(res,400,{error:'Username: 3–20 letters, numbers, or underscores.'});
     if (password.length < 12 || Buffer.byteLength(password,'utf8') > 128) return json(res,400,{error:'Use a password between 12 and 128 bytes.'});
-    const salt = randomBytes(16), digest = passwordDigest(password,salt), id = randomUUID();
+    const salt = randomBytes(16), digest = await passwordDigest(password,salt), id = randomUUID();
     try { db.prepare('INSERT INTO users(id,username,password_hash,password_salt,created_at) VALUES(?,?,?,?,?)').run(id,username,digest,salt,now()); }
     catch (e) { if (String(e.message).includes('UNIQUE')) return json(res,409,{error:'That username is already taken.'}); throw e; }
     ensureDefaultCommunity(id);
@@ -345,12 +344,16 @@ async function api(req, res, url) {
     const data = await body(req), username = String(data.username || '').trim(), password = String(data.password || '');
     const user = db.prepare('SELECT * FROM users WHERE username=?').get(username);
     const salt = user?.password_salt || Buffer.alloc(16);
-    const actual = passwordDigest(password.slice(0,128), salt);
+    const actual = await passwordDigest(password.slice(0,128), salt);
     const valid = user && password.length <= 128 && timingSafeEqual(actual, user.password_hash);
     if (!valid) return json(res,401,{error:'Username or password is incorrect.'});
     ensureDefaultCommunity(user.id);
-    db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
-    closeSessions(ws=>ws.user.id===user.id);
+    const previous=cookies(req).orbit_session;
+    if(previous){
+      const digest=hashToken(previous);
+      db.prepare('DELETE FROM sessions WHERE token_hash=?').run(digest);
+      closeSessions(ws=>ws.sessionHash===digest);
+    }
     const token = makeSession(user.id);
     return json(res,200,{user:{id:user.id,username:user.username}},{'Set-Cookie':sessionCookie(token)});
   }
