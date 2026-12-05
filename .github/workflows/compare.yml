@@ -1,0 +1,32 @@
+name: Compare Orbit startup
+on:
+  workflow_dispatch:
+  push:
+    paths: ['scripts/bench-startup.cjs', '.github/workflows/compare.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 4cae6de73d3c61868404c6a4fed8ce21f317eaee
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: candidate
+      - run: npm ci --omit=dev
+        working-directory: baseline
+      - name: Alternate five measured cold profiles per revision
+        run: xvfb-run -a candidate/node_modules/.bin/electron --no-sandbox candidate/scripts/bench-startup.cjs baseline candidate comparison.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: startup-measurements
+          path: comparison.json
