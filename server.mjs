@@ -1,3 +1,4 @@
+import {messageActions} from './backend/message-actions.mjs';
 import {workspaceMigration,workspaceRoutes} from './backend/workspace.mjs';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
@@ -305,6 +306,7 @@ const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=
 function passwordDigest(password, salt) {
   return scryptSync(password, salt, 64, { N:32768, r:8, p:1, maxmem:64*1024*1024 });
 }
+const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
 const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID});
 async function api(req, res, url) {
   const path = url.pathname;
@@ -324,6 +326,7 @@ async function api(req, res, url) {
     }
     return json(res,200,{iceServers});
   }
+  if(await handleMessageAction(req,res,path))return;
   if(await handleWorkspace(req,res,path))return;
   if (path === '/api/register' && req.method === 'POST') {
     if (limited(req,'register',8,60*60*1000)) return json(res,429,{error:'Too many sign-up attempts. Try again later.'});

@@ -188,3 +188,20 @@ test('session inventory is private and revocation closes the target socket',asyn
   assert.equal((await list(second)).response.status,401);
   assert.equal((await list(first)).data.sessions.length,1);
 });
+
+test('message changes enforce authorship and reject stale edits',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'orbit-edits-')), running=await startServer(dir);
+  t.after(async()=>{await stopServer(running.child);await rm(dir,{recursive:true,force:true})});
+  const account=async username=>(await api(running.url,'/api/register',{method:'POST',body:{username,password:'OrbitPassword2026!'}})).cookie;
+  const author=await account('EditAuthor'),reader=await account('EditReader');
+  const channelId=(await api(running.url,'/api/servers',{cookie:author})).data.servers[0].channels[0].id;
+  const msg=(await api(running.url,'/api/messages',{method:'POST',cookie:author,body:{channelId,body:'premier'}})).data.message;
+  const update=(cookie,previous,method='PATCH')=>api(running.url,'/api/messages/'+msg.id,{cookie,method,body:{previous,body:'second'}});
+  assert.equal((await update(reader,'premier')).response.status,404);
+  assert.equal((await update(author,'premier')).response.status,200);
+  assert.equal((await update(author,'premier')).response.status,409);
+  const history=async()=>(await api(running.url,'/api/messages?channelId='+channelId,{cookie:reader})).data.messages;
+  assert.equal((await history()).find(row=>row.id===msg.id).body,'second');
+  assert.equal((await update(author,'second','DELETE')).response.status,200);
+  assert.equal((await history()).some(row=>row.id===msg.id),false);
+});

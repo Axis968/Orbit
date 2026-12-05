@@ -117,12 +117,18 @@ function syncSubscription(){
   subscribedRoom=currentRoom();
   if(subscribedRoom)socket.send(JSON.stringify({type:'subscribe',...subscribedRoom}));
 }
+let historyGeneration=0;
+function refreshHistory(){
+  historyGeneration++;
+  $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
+  if(channel)loadMessages();else if(activeConversation)loadConversationMessages();
+}
 OrbitVoice.init(()=>socket);
 function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
-  connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();if(channel)loadMessages(true);if(activeConversation)loadConversationMessages(true)});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();refreshHistory()});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
   connection.addEventListener('close',event=>{if(socket!==connection)return;OrbitVoice.reset();socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }
@@ -134,7 +140,22 @@ function addMessage(message,batch=false){
   const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=message.username.slice(0,1).toUpperCase();avatar.style.background=`linear-gradient(135deg,${colors[message.username.charCodeAt(0)%colors.length]},#8067cc)`;
   const content=document.createElement('div');content.className='message-body';const byline=document.createElement('div');byline.className='byline';const name=document.createElement('b');name.textContent=message.username;
   const date=new Date(message.createdAt),time=document.createElement('time');time.textContent=shortTime.format(date);time.title=exactTime.format(date);byline.append(name,time);
-  const text=document.createElement('p');text.textContent=message.body;content.append(byline,text);const actions=document.createElement('div');actions.className='message-actions';const copyId=document.createElement('button');copyId.type='button';copyId.title='Copier l’identifiant du message';copyId.setAttribute('aria-label','Copier l’identifiant du message');copyId.textContent='ID';copyId.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(message.id);showToast('Identifiant copié.')}catch{showToast('Copie impossible dans ce contexte.')}});const reminder=document.createElement('button');reminder.type='button';reminder.className='reminder-button';reminder.title='Créer un rappel';reminder.setAttribute('aria-label','Créer un rappel pour ce message');reminder.textContent='⏰';reminder.addEventListener('click',async()=>{const minutes=Number(await ask('Dans combien de minutes rappeler ce message ? (1 à 43 200)'));if(!Number.isInteger(minutes)||minutes<1||minutes>43200)return;try{await request('/api/reminders',{messageId:message.id,remindAt:Date.now()+minutes*60_000});showToast('Rappel enregistré.')}catch(error){showToast(error.message)}});actions.append(copyId,reminder);row.append(avatar,content,actions);const last=box.lastElementChild;
+  const text=document.createElement('p');text.textContent=message.body;content.append(byline,text);const actions=document.createElement('div');actions.className='message-actions';const copyId=document.createElement('button');copyId.type='button';copyId.title='Copier l’identifiant du message';copyId.setAttribute('aria-label','Copier l’identifiant du message');copyId.textContent='ID';copyId.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(message.id);showToast('Identifiant copié.')}catch{showToast('Copie impossible dans ce contexte.')}});const reminder=document.createElement('button');reminder.type='button';reminder.className='reminder-button';reminder.title='Créer un rappel';reminder.setAttribute('aria-label','Créer un rappel pour ce message');reminder.textContent='⏰';reminder.addEventListener('click',async()=>{const minutes=Number(await ask('Dans combien de minutes rappeler ce message ? (1 à 43 200)'));if(!Number.isInteger(minutes)||minutes<1||minutes>43200)return;try{await request('/api/reminders',{messageId:message.id,remindAt:Date.now()+minutes*60_000});showToast('Rappel enregistré.')}catch(error){showToast(error.message)}});actions.append(copyId,reminder);
+  if(activeUser.username===message.username){
+    for(const [label,method] of [['Modifier','PATCH'],['Supprimer','DELETE']]){
+      const button=document.createElement('button');button.type='button';button.textContent=label;
+      button.onclick=async()=>{
+        const value=method==='PATCH'?await ask('Modifier le message',message.body):await actionDialog('Supprimer ce message ?', {mode:'confirm',accept:'Supprimer'});
+        if(value===null)return;
+        try{
+          await request('/api/messages/'+message.id,{previous:message.body,body:value},method);
+          if(row.isConnected)refreshHistory();
+        }catch(error){showToast(error.message)}
+      };
+      actions.append(button);
+    }
+  }
+  row.append(avatar,content,actions);const last=box.lastElementChild;
   if(last?.classList.contains('message')&&Number(last.dataset.time)>message.createdAt){
     const next=[...box.querySelectorAll('.message')].find(item=>Number(item.dataset.time)>message.createdAt);
     box.insertBefore(row,next);
@@ -143,15 +164,15 @@ function addMessage(message,batch=false){
 }
 async function loadMessages(quiet=false){
   if(!activeUser||!channel)return;
-  const requestedChannel=channel.id;
-  try{const result=await request(`/api/messages?channelId=${encodeURIComponent(requestedChannel)}`);if(!activeUser||channel?.id!==requestedChannel)return;
+  const generation=historyGeneration,requestedChannel=channel.id;
+  try{const result=await request(`/api/messages?channelId=${encodeURIComponent(requestedChannel)}`);if(generation!==historyGeneration||!activeUser||channel?.id!==requestedChannel)return;
     const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));
     $('status').textContent=seenIds.size?'':'Pas encore de messages. Lance la conversation !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight;
   }catch(error){if(error.message.includes('Sign in')){exitApp(true);return}if(!quiet)$('status').textContent=error.message}
 }
 async function loadConversationMessages(quiet=false){
-  if(!activeUser||!activeConversation)return;const requestedId=activeConversation.id;
-  try{const result=await request(`/api/conversations/${encodeURIComponent(requestedId)}/messages`);if(!activeUser||activeConversation?.id!==requestedId)return;const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));$('status').textContent=seenIds.size?'':'Pas encore de messages. Dis bonjour !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
+  if(!activeUser||!activeConversation)return;const generation=historyGeneration,requestedId=activeConversation.id;
+  try{const result=await request(`/api/conversations/${encodeURIComponent(requestedId)}/messages`);if(generation!==historyGeneration||!activeUser||activeConversation?.id!==requestedId)return;const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100;result.messages.forEach(message=>addMessage(message,true));$('status').textContent=seenIds.size?'':'Pas encore de messages. Dis bonjour !';applyMessageSearch();if(nearBottom)box.scrollTop=box.scrollHeight}
   catch(error){if(error.message.includes('Sign in')){exitApp(true);return}if(!quiet)$('status').textContent=error.message}
 }
 $('messageForm').addEventListener('submit',async event=>{
