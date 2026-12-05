@@ -171,7 +171,7 @@ const shortTime=new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'
 const exactTime=new Intl.DateTimeFormat('fr-FR',{dateStyle:'full',timeStyle:'medium'});
 function addMessage(message,batch=false){
   if(seenIds.has(message.id))return;seenIds.add(message.id);
-  const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100,row=document.createElement('article');row.className='message';row.dataset.search=(message.username+' '+message.body).toLocaleLowerCase('fr');row.dataset.time=String(message.createdAt);
+  const box=$('messages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<100,row=document.createElement('article');row.className='message';row.tabIndex=0;row.dataset.search=(message.username+' '+message.body).toLocaleLowerCase('fr');row.dataset.time=String(message.createdAt);
   const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=message.username.slice(0,1).toUpperCase();avatar.style.background=`linear-gradient(135deg,${colors[message.username.charCodeAt(0)%colors.length]},#8067cc)`;
   const content=document.createElement('div');content.className='message-body';const byline=document.createElement('div');byline.className='byline';const name=document.createElement('b');name.textContent=message.username;
   const date=new Date(message.createdAt),time=document.createElement('time');time.textContent=shortTime.format(date);time.title=exactTime.format(date);byline.append(name,time);

@@ -102,6 +102,11 @@ try {
     await click('themeToggle');
     await evaluate("document.querySelector('.reminder-button').click()");await answer('1');
     await wait(el('toast')+".textContent==='Rappel enregistré.'");
+    await evaluate("const row=document.querySelector('.message');row.focus();row.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true}))");
+    await wait("document.querySelector('#messageMenu:popover-open [role=menuitem]')===document.activeElement");
+    await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await wait("document.activeElement.matches('.message') && !document.querySelector('#messageMenu:popover-open')");
+    console.log('PASS Keyboard message menu and focus restoration');
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
     await click('openAppearance');

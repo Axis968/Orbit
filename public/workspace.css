@@ -35,3 +35,8 @@ body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 .chat-media{display:block;max-width:min(100%,26rem);max-height:18rem;object-fit:contain;border-radius:.5rem}#attachMedia{font-size:1.3rem;align-self:center}
 
 .orbit-card{border-radius:1rem;padding:1.25rem;background:linear-gradient(145deg,var(--banner-a),transparent 9rem),var(--bg);display:grid;gap:.8rem}.orbit-card label{display:grid;gap:.25rem}.banner-violet{--banner-a:#7650b8}.banner-ocean{--banner-a:#177e88}.banner-ambre{--banner-a:#92662b}.member:is(button){width:100%;text-align:left;color:inherit;background:transparent;border:0;cursor:pointer}.member:is(button):focus-visible{outline:2px solid var(--accent)}
+
+#messageMenu { position:fixed; inset:auto; margin:0; max-height:80vh; overflow:auto; background:var(--side); color:var(--text); border:1px solid var(--line); padding:5px; border-radius:10px; box-shadow:0 6px 24px #0005 }
+#messageMenu button { display:block; width:100%; text-align:start; border:0; background:transparent; color:inherit; border-radius:6px; padding:7px 12px; cursor:pointer }
+#messageMenu button:is(:hover,:focus-visible) { background:var(--panel); outline:1px solid var(--accent) }
+.message:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
