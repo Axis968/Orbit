@@ -2,7 +2,7 @@ name: Compare Orbit startup
 on:
   workflow_dispatch:
   push:
-    paths: ['scripts/bench-startup.cjs', '.github/workflows/compare.yml']
+    paths: ['scripts/bench-startup.cjs', 'public/index.html', 'public/app.js', '.github/workflows/compare.yml']
 permissions:
   contents: read
 jobs:

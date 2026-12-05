@@ -82,6 +82,7 @@ try {
     await click('logout');
     await wait("!document.getElementById('auth').classList.contains('hidden')");
   }else{
+    assert.equal(await evaluate("performance.getEntriesByName(location.origin+'/workspace.js').length"),0);
     assert.equal(await evaluate("performance.getEntriesByName(location.origin+'/markdown-it.js').length"),0);
     await click('authSwitch');
     await fill('username','OrbitTester');await fill('password','Orbit-Test-Password-984');

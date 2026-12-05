@@ -62,7 +62,23 @@ authForm.addEventListener('submit',async event=>{
   try{const result=await request(registering?'/api/register':'/api/login',{username:$('username').value.trim(),password:$('password').value,code:$('factorCode').value});$('password').value='';$('factorCode').value='';await enterApp(result.user)}
   catch(error){showAuthError(error.message)}finally{button.disabled=false}
 });
+const chatScripts=new Map();
+function loadChatScript(name){
+  if(!chatScripts.has(name)){
+    const loaded=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src='/'+name+'.js';
+      script.onload=resolve;
+      script.onerror=()=>{script.remove();chatScripts.delete(name);reject(Error('Chargement du chat interrompu. Réessaie de te connecter.'))};
+      document.head.append(script);
+    });
+    chatScripts.set(name,loaded);
+  }
+  return chatScripts.get(name);
+}
+let voiceInitialized=false;
 async function enterApp(user){
+  await Promise.all(['workspace','call-stats','voice','markdown','message-menu'].map(loadChatScript));
+  if(!voiceInitialized){OrbitVoice.init(()=>socket);voiceInitialized=true}
   activeUser=user;$('currentName').textContent=user.username;$('profileAvatar').textContent=user.username.slice(0,1).toUpperCase();auth.classList.add('hidden');app.classList.remove('hidden');
   try{await loadServers();await loadConversations();await refreshNotificationCount()}catch(error){showToast(error.message)}connectSocket();
 }
@@ -229,7 +245,7 @@ function refreshHistory(){
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
   if(channel)loadMessages();else if(activeConversation)loadConversationMessages();
 }
-OrbitVoice.init(()=>socket);
+
 function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
@@ -429,4 +445,4 @@ $('manageRoles').addEventListener('click',async()=>{
     }else showToast('Choisis 1, 2 ou 3.');
   }catch(error){showToast(error.message)}
 });
-request('/api/me').then(({user})=>{if(user)enterApp(user)}).catch(()=>{});
+request('/api/me').then(({user})=>user&&enterApp(user)).catch(error=>showAuthError(error.message));
