@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
+import {attachmentMigration,attachmentRoutes} from './backend/attachments.mjs';
 import {iceConfiguration} from './backend/ice.mjs';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -152,7 +153,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration
+  },workspaceMigration,attachmentMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -306,6 +307,7 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
+const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
 const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID});
 async function api(req, res, url) {
@@ -314,6 +316,7 @@ async function api(req, res, url) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/attachments')return handleAttachment(req,res,url);
   if(path==='/api/ice'&&req.method==='GET'){
     const user=currentUser(req);
     if(!user)return json(res,401,{error:'Connexion requise.'});
@@ -441,9 +444,9 @@ async function api(req, res, url) {
   if(conversationMessages && req.method==='GET'){
     const user=currentUser(req),conversationId=conversationMessages[1];if(!user)return json(res,401,{error:'Sign in to view messages.'});
     if(!canAccessConversation(user.id,conversationId))return json(res,403,{error:'You are not a participant in this conversation.'});
-    const rows=db.prepare(`SELECT m.id,m.body,m.created_at AS createdAt,u.username FROM
+    const rows=db.prepare(`SELECT m.id,m.body,m.created_at AS createdAt,u.username,a.mime AS attachmentType FROM
       (SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 100) m
-      JOIN users u ON u.id=m.user_id ORDER BY m.created_at`).all(conversationId);
+      JOIN users u ON u.id=m.user_id LEFT JOIN attachments a ON a.message_id=m.id ORDER BY m.created_at`).all(conversationId);
     return json(res,200,{messages:rows});
   }
   if(conversationMessages && req.method==='POST'){
@@ -576,9 +579,9 @@ async function api(req, res, url) {
     const channelId = url.searchParams.get('channelId') || defaultChannelIds.get(legacy || 'general');
     if (!channelId) return json(res,404,{error:'Channel not found.'});
     if (!canAccessChannel(user.id,channelId)) return json(res,403,{error:'You do not have access to this channel.'});
-    const rows = db.prepare(`SELECT m.id,m.body,m.created_at AS createdAt,u.username FROM
+    const rows = db.prepare(`SELECT m.id,m.body,m.created_at AS createdAt,u.username,a.mime AS attachmentType FROM
       (SELECT * FROM messages WHERE channel_id=? ORDER BY created_at DESC LIMIT 100) m
-      JOIN users u ON u.id=m.user_id ORDER BY m.created_at`).all(channelId);
+      JOIN users u ON u.id=m.user_id LEFT JOIN attachments a ON a.message_id=m.id ORDER BY m.created_at`).all(channelId);
     return json(res,200,{messages:rows});
   }
   if (path === '/api/messages' && req.method === 'POST') {

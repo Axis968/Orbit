@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5]);
   migrated.close();
 });
 
@@ -140,6 +140,14 @@ test('community membership, channel permissions, realtime messages, and persiste
   const denied=await api(running.url,`/api/servers/${server.id}/channels`,{method:'POST',cookie:b.cookie,body:{name:'restricted'}});assert.equal(denied.response.status,403);
   const outsiderServer=await api(running.url,'/api/servers',{method:'POST',cookie:ownerCookie,body:{name:'Espace privé'}});assert.equal(outsiderServer.response.status,201);
   const outsiderChannel=outsiderServer.data.server.channels[0];const noAccess=await api(running.url,`/api/messages?channelId=${outsiderChannel.id}`,{cookie:b.cookie});assert.equal(noAccess.response.status,403);
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0o8AAAAASUVORK5CYII=','base64');
+  const upload=(data,cookie)=>fetch(running.url+'/api/attachments?name=test.png&channelId='+outsiderChannel.id,{method:'POST',headers:{origin:running.url,cookie:'orbit_session='+cookie},body:data});
+  assert.equal((await upload(png,b.cookie)).status,403);
+  assert.equal((await upload(Buffer.from('plain text'),ownerCookie)).status,415);
+  const uploaded=await upload(png,ownerCookie);assert.equal(uploaded.status,201);
+  const download=running.url+'/api/attachments?id='+(await uploaded.json()).message.id;
+  assert.equal((await fetch(download,{headers:{cookie:'orbit_session='+b.cookie}})).status,404);
+  assert.deepEqual(Buffer.from(await (await fetch(download,{headers:{cookie:'orbit_session='+ownerCookie}})).arrayBuffer()),png);
   const invalidInvite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{hours:0}});assert.equal(invalidInvite.response.status,400);
   const invite=await api(running.url,`/api/servers/${outsiderServer.data.server.id}/invites`,{method:'POST',cookie:ownerCookie,body:{hours:2,maxUses:1}});assert.equal(invite.response.status,201);assert.equal(invite.data.invite.maxUses,1);assert.ok(Math.abs(invite.data.invite.expiresAt-Date.now()-7200000)<10000);
   const joined=await api(running.url,`/api/invites/${invite.data.invite.code}/join`,{method:'POST',cookie:b.cookie,body:{}});assert.equal(joined.response.status,200);
