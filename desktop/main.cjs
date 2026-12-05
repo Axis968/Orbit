@@ -44,7 +44,21 @@ function showLoading() {
   mainWindow.webContents.on('did-fail-load', (_event, code, description, url) => {
     log(`Fenêtre: échec de chargement ${code} ${description} (${url})`);
   });
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const contents=mainWindow.webContents;
+  let externalPrompt=false;
+  contents.setWindowOpenHandler(({url})=>{
+    if(!externalPrompt&&allowedOrigin&&new URL(contents.getURL()).origin===allowedOrigin){
+      let link;
+      try{link=new URL(url)}catch{return {action:'deny'}}
+      if(['https:','http:'].includes(link.protocol)&&!link.username&&!link.password){
+        externalPrompt=true;
+        dialog.showMessageBox(mainWindow,{type:'question',title:'Lien externe',message:'Ouvrir '+link.host+' dans le navigateur ?',detail:link.href,buttons:['Annuler','Ouvrir'],cancelId:0,defaultId:0})
+          .then(({response})=>{if(response===1)return shell.openExternal(link.href)})
+          .catch(error=>log('Lien externe indisponible',error)).finally(()=>{externalPrompt=false});
+      }
+    }
+    return {action:'deny'};
+  });
   const html = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111218;color:#e8e8ef;font:16px sans-serif;display:grid;place-items:center;height:100vh}main{text-align:center}i{display:block;width:24px;height:24px;margin:18px auto;border:3px solid #3b3d4a;border-top-color:#7c6cff;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}</style><main><h1>Orbit</h1><p>Démarrage sécurisé…</p><i></i></main>';
   mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   log('Fenêtre de démarrage créée.');

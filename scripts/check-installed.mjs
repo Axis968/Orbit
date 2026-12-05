@@ -152,6 +152,17 @@ try {
     assert.equal(await evaluate(countMessage('Installation vérifiée')),0);
     await click('createServer');await wait(el('actionDialog')+'.open');await click('dialogCancel');await heading('OrbitPeer');
     console.log('PASS Invitation, private conversation, realtime room isolation and cancel');
+    for(const kind of ['drop','paste']){
+      await evaluate(`(async()=>{
+        const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;
+        const blob=await new Promise(done=>canvas.toBlob(done,'image/png'));
+        const transfer=new DataTransfer();transfer.items.add(new File([blob],'${kind}.png',{type:'image/png'}));
+        const event='${kind}'==='drop'?new DragEvent('drop',{dataTransfer:transfer,cancelable:true}):new ClipboardEvent('paste',{clipboardData:transfer,cancelable:true});
+        document.getElementById('${kind}'==='drop'?'messages':'messageText').dispatchEvent(event);
+      })()`);
+      await wait("Array.from(document.querySelectorAll('img.chat-media')).some(i=>i.alt.includes("+JSON.stringify(kind+".png")+")&&i.naturalWidth===2)");
+    }
+    console.log('PASS Drop and paste events uploaded and decoded PNGs in a private conversation');
   }
   assert.deepEqual(errors,[]);
  }catch(error){
