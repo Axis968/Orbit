@@ -27,7 +27,9 @@ async function trial(root,profile,index){
 }
 app.on('window-all-closed',()=>{});
 app.whenReady().then(async()=>{
-  const base=resolve(process.argv[2]),candidate=resolve(process.argv[3]),output=resolve(process.argv[4]);
+  const [base,candidate,output]=process.argv.slice(-3).map(value=>resolve(value));
+  const {access}=require('node:fs/promises');
+  for(const root of [base,candidate])await access(join(root,'server.mjs'));
   const folder=await mkdtemp(join(tmpdir(),'orbit-startup-'));
   const samples={baseline:[],candidate:[]};
   try{
