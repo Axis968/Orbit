@@ -98,8 +98,24 @@ test('message reminders are delivered once and persist as notifications',async t
   const posted=await api(running.url,'/api/messages',{method:'POST',cookie:owner.cookie,body:{channelId:channel.id,body:'Rendez-vous à 18 h'}});assert.equal(posted.response.status,201);
   const reminder=await api(running.url,'/api/reminders',{method:'POST',cookie:owner.cookie,body:{messageId:posted.data.message.id,remindAt:Date.now()+15_000}});assert.equal(reminder.response.status,201,reminder.data.error);
   const invalid=await api(running.url,'/api/reminders',{method:'POST',cookie:owner.cookie,body:{messageId:posted.data.message.id,remindAt:Date.now()+1000}});assert.equal(invalid.response.status,400);
+  const guest=await api(running.url,'/api/register',{method:'POST',body:{username:'ReminderGuest',password:'OrbitPassword2026!'}});
+  const role=(await api(running.url,'/api/servers/'+server.id+'/roles',{method:'POST',cookie:owner.cookie,body:{name:'Archives',permissions:{view_channel:true}}})).data.role;
+  const assigned=await api(running.url,'/api/servers/'+server.id+'/roles/'+role.id+'/members',{method:'POST',cookie:owner.cookie,body:{username:'ReminderGuest'}});
+  assert.equal(assigned.response.status,200);
+  const pending=await api(running.url,'/api/reminders',{method:'POST',cookie:guest.cookie,body:{messageId:posted.data.message.id,remindAt:Date.now()+15_000}});
+  assert.equal(pending.response.status,201);
+  const revoke=await api(running.url,'/api/channels/'+channel.id+'/permissions',{method:'PUT',cookie:owner.cookie,body:{roleId:role.id,permissions:{view_channel:false}}});
+  assert.equal(revoke.response.status,200);
   let notifications=[];const until=Date.now()+24_000;
   while(Date.now()<until){notifications=(await api(running.url,'/api/notifications',{cookie:owner.cookie})).data.notifications;if(notifications.some(item=>item.kind==='reminder'))break;await new Promise(resolve=>setTimeout(resolve,300))}
+  const inspect=new DatabaseSync(join(dataDir,'orbit.sqlite'),{readOnly:true});
+  try{
+    const processed=inspect.prepare('SELECT delivered_at FROM reminders WHERE id=?');
+    const deadline=Date.now()+7000;
+    while(!processed.get(pending.data.reminder.id)?.delivered_at&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,200));
+    assert.ok(processed.get(pending.data.reminder.id)?.delivered_at);
+  }finally{inspect.close()}
+  assert.equal((await api(running.url,'/api/notifications',{cookie:guest.cookie})).data.notifications.length,0);
   const delivered=notifications.filter(item=>item.kind==='reminder');assert.equal(delivered.length,1);assert.match(delivered[0].body,/Rendez-vous à 18 h/);
   await api(running.url,'/api/notifications/read',{method:'POST',cookie:owner.cookie,body:{}});
   const read=(await api(running.url,'/api/notifications',{cookie:owner.cookie})).data.notifications.find(item=>item.id===delivered[0].id);assert.ok(read.readAt);
