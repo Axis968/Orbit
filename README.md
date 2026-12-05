@@ -43,7 +43,7 @@ Le HTTP local n’est pas chiffré : les personnes capables d’observer ce rés
 
 Cette version est un socle local, pas encore l’ensemble du produit demandé. En mode normal, les comptes restent sur un seul PC. Le mode hôte LAN partage ces comptes entre les appareils du même réseau, mais ne synchronise rien entre réseaux. Un code d’invitation ne permet de joindre qu’une communauté hébergée par le même service Orbit.
 
-Les appels vidéo, le partage d’écran, les véritables posts et réponses de forum/threads, la modération avancée, les bots, la recherche sur tout l’historique, les pièces jointes et les événements ne sont pas encore implémentés. Le type « forum » est enregistré, mais les messages de ce type utilisent encore le flux de messages courant.
+Les véritables posts et réponses de forum/threads, la modération avancée, les bots, la recherche sur tout l’historique, les pièces jointes et les événements ne sont pas encore implémentés. Le type « forum » est enregistré, mais les messages de ce type utilisent encore le flux de messages courant.
 
 Avant une mise en ligne, il faudra ajouter l’hébergement HTTPS/WSS, la sauvegarde et restauration de base, la récupération de compte et les protections d’exploitation adaptées. WebRTC à plusieurs participants demandera aussi une infrastructure de relais TURN.
 
@@ -67,7 +67,7 @@ Lance les tests d’intégration avec `npm test`. Ils démarrent un serveur temp
 
 Clique sur **Rejoindre** dans le salon, puis autorise le microphone. Jusqu’à huit connexions peuvent échanger de l’audio directement via WebRTC. Couper le micro conserve la réception audio. Changer de salon ou perdre la connexion au serveur libère le micro. Pour reprendre, rejoins le vocal à nouveau.
 
-La capture micro nécessite une origine sécurisée (application locale, localhost ou HTTPS). Sur un autre appareil ouvert en HTTP local, seule la messagerie est disponible. La connexion audio utilise les candidats ICE locaux et dépend d’un trajet réseau direct entre participants. Aucun relais TURN n’est fourni. Le test Windows utilise deux sessions Electron isolées et des microphones virtuels pour vérifier la réception audio dans les deux sens.
+La capture micro nécessite une origine sécurisée (application locale, localhost ou HTTPS). Sur un autre appareil ouvert en HTTP local, seule la messagerie est disponible. Par défaut, WebRTC cherche un trajet direct. Un hébergeur peut configurer STUN et TURN pour les réseaux qui nécessitent un relais. Le test Windows utilise deux sessions Electron isolées et des microphones et caméras virtuels pour vérifier la réception audio et vidéo dans les deux sens.
 
 ## Orbit 2.0.0 en préversion
 
