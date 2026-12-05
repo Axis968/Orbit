@@ -41,6 +41,26 @@ app.whenReady().then(async()=>{
   await third.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");
   third.destroy();await wait(a,"document.querySelectorAll('#voicePeers span').length===1");
   console.log('PASS Three simultaneous clients received PCM on six paths');
+  if(process.platform==='linux'&&process.env.ORBIT_QA_RELAY_PID){
+    const relayPid=Number(process.env.ORBIT_QA_RELAY_PID);
+    if(!Number.isSafeInteger(relayPid)||relayPid<=1)throw Error('Invalid QA relay process');
+    await b.webContents.executeJavaScript(`window.outageCtx=new AudioContext();window.outageMeter=outageCtx.createAnalyser();
+      outageCtx.createMediaStreamSource(document.querySelector('#voicePeers audio').srcObject).connect(outageMeter);
+      window.hasPCM=()=>{const samples=new Float32Array(outageMeter.fftSize);outageMeter.getFloatTimeDomainData(samples);return samples.some(n=>Math.abs(n)>.002)};
+      outageCtx.resume()`,true);
+    await wait(b,'hasPCM()');
+    process.kill(relayPid,'SIGSTOP');
+    try{
+      await delay(12000);
+      for(let sample=0;sample<4;sample++){
+        if(await b.webContents.executeJavaScript('hasPCM()'))throw Error('Media continued while the only relay was suspended');
+        await delay(100);
+      }
+    }finally{process.kill(relayPid,'SIGCONT')}
+    await wait(b,'hasPCM()');
+    await b.webContents.executeJavaScript('outageCtx.close()');
+    console.log('PASS PCM resumed after a twelve-second relay outage without manual rejoin');
+  }
   async function checkAudio(){
   for(const win of [a,b]){
     await wait(win,"document.querySelector('#voicePeers audio')?.srcObject?.getAudioTracks()[0]?.readyState==='live'");

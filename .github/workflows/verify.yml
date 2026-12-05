@@ -42,5 +42,6 @@ jobs:
           export ORBIT_ICE_POLICY=relay
           turnserver -n --listening-port=3490 --listening-ip="$address" --relay-ip="$address" --min-port=50000 --max-port=50100 --realm=orbit-ci --use-auth-secret --static-auth-secret="$ORBIT_TURN_SECRET" --no-cli --no-tls --no-dtls --pidfile="$RUNNER_TEMP/turn.pid" >"$RUNNER_TEMP/turn.log" 2>&1 &
           relay=$!
+          export ORBIT_QA_RELAY_PID="$relay"
           trap 'kill "$relay" 2>/dev/null || true' EXIT
           xvfb-run -a ./node_modules/.bin/electron --no-sandbox scripts/check-voice.cjs
