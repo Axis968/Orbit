@@ -160,6 +160,11 @@ test('community membership, channel permissions, realtime messages, and persiste
   assert.equal((await api(running.url,draft,{method:'PUT',cookie:ownerCookie,body:{body:'privé'}})).response.status,200);
   assert.equal((await api(running.url,draft,{cookie:b.cookie})).response.status,403);
   assert.equal((await api(running.url,draft,{cookie:ownerCookie})).data.body,'privé');
+  const profile={bio:'Astronomie',status:'En ligne',hours:1,banner:'ocean'};
+  assert.equal((await api(running.url,'/api/profile',{method:'PUT',cookie:ownerCookie,body:profile})).response.status,200);
+  const visible=(await api(running.url,'/api/profile?username=OwnerTest',{cookie:b.cookie})).data;
+  assert.equal(visible.bio,'Astronomie');assert.equal(visible.own,false);assert.ok(visible.expires>Date.now());
+  assert.equal((await api(running.url,'/api/profile',{method:'PUT',cookie:b.cookie,body:{...profile,banner:'inconnue'}})).response.status,400);
   const contact=(cookie,data)=>api(running.url,'/api/contacts',{cookie,method:'POST',body:data});
   assert.equal((await contact(b.cookie,{action:'privacy',friendsOnly:true})).response.status,200);
   assert.equal((await api(running.url,'/api/conversations',{cookie:ownerCookie,method:'POST',body:{usernames:['MemberTest']}})).response.status,403);

@@ -72,6 +72,26 @@
       }catch(error){feedback(error.message)}
     };query.focus();
   };
+  window.openMemberProfile=async(username)=>{
+    open('Profil');const card=element('section');content.append(card);feedback('Chargement…');
+    try{
+      const data=await request('/api/profile?username='+encodeURIComponent(username));
+      if(!card.isConnected)return;feedback('');
+      card.className='orbit-card banner-'+data.banner;
+      card.append(element('h2',data.username));
+      if(!data.own){card.append(element('p',data.status),element('p',data.bio));return}
+      const field=(title,control)=>{const label=element('label',title);label.append(control);card.append(label);return control};
+      const bio=field('Biographie',element('textarea'));bio.maxLength=320;bio.value=data.bio;
+      const status=field('Statut',element('input'));status.maxLength=80;status.value=data.status;
+      const hours=field('Durée du statut',element('select')),banner=field('Bannière',element('select'));
+      for(const [key,label] of [[0,'Sans expiration'],[1,'Une heure'],[8,'Huit heures'],[24,'Un jour']])hours.add(new Option(label,key));
+      if(data.expires)hours.value=String([1,8,24].find(h=>h*3600000>=data.expires-Date.now())||24);
+      for(const [key,label] of [['violet','Aurore'],['ocean','Océan'],['ambre','Ambre']])banner.add(new Option(label,key));
+      banner.value=data.banner;
+      banner.onchange=()=>{card.className='orbit-card banner-'+banner.value};
+      card.append(button('Enregistrer',async()=>{await request('/api/profile',{bio:bio.value,status:status.value,banner:banner.value,hours:Number(hours.value)},'PUT');feedback('Profil enregistré.')}));
+    }catch(error){if(card.isConnected)feedback(error.message)}
+  };
   async function contacts(){
     open('Contacts et confidentialité');
     const list=element('div');content.append(list);feedback('Chargement…');
@@ -139,6 +159,6 @@
     const color=element('input'),label=element('label','Couleur d’accent');color.type='color';color.value=cookie('orbit_accent')||'#9282ff';color.oninput=()=>{accent(color.value);preference('orbit_accent',color.value)};label.append(color);
     const width=element('input'),sizing=element('label','Largeur de navigation');width.type='range';width.min=190;width.max=350;width.value=cookie('orbit_nav')||240;
     width.oninput=()=>{setWidth(width.value);preference('orbit_nav',width.value)};sizing.append(width);
-    content.append(choices,label,sizing,button('Sessions du compte',sessions),button('Double authentification',factors),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
+    content.append(choices,label,sizing,button('Mon profil',()=>window.openMemberProfile(activeUser.username)),button('Sessions du compte',sessions),button('Double authentification',factors),button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
   };
 })();

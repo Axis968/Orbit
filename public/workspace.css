@@ -33,3 +33,5 @@ body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 .call-options{position:relative;font-size:.85rem}.call-options summary{cursor:pointer;padding:.4rem}.call-options[open]{flex-basis:100%}.call-options label{display:inline-flex;align-items:center;gap:.45rem;margin:.4rem}.call-options select{max-width:16rem;font:inherit;color:inherit;background:var(--panel,#272832)}#voicePeers small{margin-inline-start:.5rem;font-variant-numeric:tabular-nums}
 
 .chat-media{display:block;max-width:min(100%,26rem);max-height:18rem;object-fit:contain;border-radius:.5rem}#attachMedia{font-size:1.3rem;align-self:center}
+
+.orbit-card{border-radius:1rem;padding:1.25rem;background:linear-gradient(145deg,var(--banner-a),transparent 9rem),var(--bg);display:grid;gap:.8rem}.orbit-card label{display:grid;gap:.25rem}.banner-violet{--banner-a:#7650b8}.banner-ocean{--banner-a:#177e88}.banner-ambre{--banner-a:#92662b}.member:is(button){width:100%;text-align:left;color:inherit;background:transparent;border:0;cursor:pointer}.member:is(button):focus-visible{outline:2px solid var(--accent)}

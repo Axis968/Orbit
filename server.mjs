@@ -8,6 +8,7 @@ import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
 import {channelPermissions} from './backend/permissions.mjs';
+import {profileMigration,profileRoutes} from './backend/profiles.mjs';
 import {factorMigration,factorRoutes,verifyLoginFactor} from './backend/factors.mjs';
 import {discussionMigration,discussions} from './backend/discussions.mjs';
 import {contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
@@ -158,7 +159,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -300,6 +301,7 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
+const handleProfiles=profileRoutes({db,currentUser,json,body});
 const handleFactors=factorRoutes({db,currentUser,json,body,limited,revokeOthers(req,userId){
   const keep=hashToken(cookies(req).orbit_session);
   db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(userId,keep);
@@ -317,6 +319,7 @@ async function api(req, res, url) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/profile')return handleProfiles(req,res,url);
   if(path==='/api/factor')return handleFactors(req,res);
   if(path==='/api/discussion')return handleDiscussion(req,res,url);
   if(path==='/api/contacts')return handleContacts(req,res);
