@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.0.0-alpha.2 — 2026-12-05 — Phase B (communities)
+
+### Added
+
+- Permission engine (`src/permissions/`): 22 permission bits with explicit resolution
+  rules — owner bypass, role union (OR), channel overwrites with user-overwrites-wins
+  semantics, ban/timeout handling, per-bit escalation guard (you can never grant
+  permissions you do not personally hold), role hierarchy (strictly-below management).
+- Server lifecycle (`src/servers/`): create (with default Member role, general text and
+  voice channels), edit name/description/icon, delete with cascade, ownership transfer
+  with audit logging, member leave (owner must transfer or delete first), member list.
+- Invites: permanent and temporary, max-use and expiry limits, preview endpoint, join
+  endpoint enforcing bans and membership.
+- Channels (`src/channels/`): text/voice/announcement types, categories (with
+  fallback-to-uncategorized on delete), create/edit/delete/reorder/move, per-channel
+  visibility computed from resolved permissions, role and user permission overwrites
+  with hierarchy enforcement.
+- Roles (`src/roles/`): create/edit/delete/assign/remove with hierarchy checks, default
+  Member role protection, member role listing for badges.
+- HTTP API (`src/api/community.js`): 25 community routes integrated into the main
+  server, with a central error-code → HTTP-status map.
+- Tests: permission engine suite (owner bypass, ban, timeout, role union, overwrite
+  resolution order, hierarchy, escalation guard) and a full HTTP community lifecycle
+  suite (create → invite → join → roles → private channels → transfer → leave → delete).
+
+### Fixed
+
+- Removed a dead parse branch in the channel overwrite setter before it ever shipped.
+- Role escalation check now compares bits per-bit instead of as a whole set, so a
+  legitimate owner role creation is not rejected.
+- Owner position handling in role creation (owner holds no role rows; position cap
+  previously collapsed to -1).
+
 ## 2.0.0-alpha.1 — 2026-12-05 — Phase A (foundation)
 
 ### Added
