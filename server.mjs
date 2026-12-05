@@ -327,7 +327,7 @@ const handleFactors=factorRoutes({db,currentUser,json,body,limited,revokeOthers(
 }});
 const handleDiscussion=discussions({db,currentUser,json,body,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleContacts=contactRoutes({db,currentUser,json,body,limited,onBlock(a,b){enforceVoiceAccess();for(const id of [a,b])sendToUser(id,{type:'contacts-changed'})}});
-const handleUnread=unreadRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
+const handleUnread=unreadRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation,sendToUser});
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
