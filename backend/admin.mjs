@@ -1,3 +1,4 @@
+import {moderate} from './sanctions.mjs';
 export const adminMigration={version:11,apply(db){
  db.exec(`CREATE TABLE audit_events(id INTEGER PRIMARY KEY,server_id TEXT REFERENCES servers(id) ON DELETE CASCADE,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE INDEX audit_by_server ON audit_events(server_id,id DESC);
@@ -9,7 +10,7 @@ export const adminMigration={version:11,apply(db){
  db.exec(`CREATE TRIGGER audit_report AFTER INSERT ON member_reports BEGIN INSERT INTO audit_events(server_id,action,detail,created) VALUES(NEW.server_id,'Signalement reçu','#'||NEW.id,unixepoch()*1000); END;
  CREATE TRIGGER audit_resolution AFTER UPDATE OF closed ON member_reports WHEN NEW.closed<>OLD.closed BEGIN INSERT INTO audit_events(server_id,action,detail,created) VALUES(NEW.server_id,'Signalement traité','#'||NEW.id,unixepoch()*1000); END`);
 }};
-export function adminRoutes({db,currentUser,json,body,limited,canManageServer}){
+export function adminRoutes({db,currentUser,json,body,limited,canManageServer,onSanction}){
  return async(req,res,url)=>{
    const data=req.method==='POST'?await body(req):{};
    const server=url.searchParams.get('server'),user=currentUser(req);
@@ -24,6 +25,11 @@ export function adminRoutes({db,currentUser,json,body,limited,canManageServer}){
      return json(res,201,{ok:true});
    }
    if(!canManageServer(user.id,server))return json(res,403,{error:'Administration requise.'});
+   if(req.method==='POST'&&data.action==='moderate'){
+     const [status,result]=moderate(db,server,user,data);
+     if(status===200)onSanction(result.userId);
+     return json(res,status,result);
+   }
    if(req.method==='POST'&&data.action==='resolve'&&Number.isSafeInteger(data.id)){
      const changed=db.prepare('UPDATE member_reports SET closed=1 WHERE server_id=? AND id=? AND closed=0').run(server,data.id);
      return changed.changes?json(res,200,{ok:true}):json(res,404,{error:'Signalement indisponible.'});

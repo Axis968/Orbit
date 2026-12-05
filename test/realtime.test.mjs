@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9,10,11,12,13]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4,5,6,7,8,9,10,11,12,13,14]);
   migrated.close();
 });
 
@@ -93,6 +93,21 @@ test('custom roles and per-channel permissions are enforced by the API',async t=
   const hiddenList=await api(running.url,'/api/servers',{cookie:member.cookie});assert.equal(hiddenList.data.servers[0].channels.some(item=>item.id===channel.id),false);
   const restoreView=await api(running.url,`/api/channels/${channel.id}/permissions`,{method:'PUT',cookie:owner.cookie,body:{roleId:role.id,permissions:{view_channel:true,send_messages:false}}});assert.equal(restoreView.response.status,200);
   const deniedSend=await api(running.url,'/api/messages',{method:'POST',cookie:member.cookie,body:{channelId:channel.id,body:'Accès bloqué'}});assert.equal(deniedSend.response.status,403);
+  const sanction=(cookie,kind,username='RoleMember')=>api(running.url,'/api/admin?server='+server.id,{method:'POST',cookie,body:{action:'moderate',kind,username,reason:'Test',minutes:1}});
+  assert.equal((await sanction(member.cookie,'ban','RoleOwner')).response.status,403);
+  assert.equal((await sanction(owner.cookie,'timeout','RoleOwner')).response.status,403);
+  assert.equal((await sanction(owner.cookie,'timeout')).response.status,200);
+  assert.equal((await api(running.url,'/api/messages',{method:'POST',cookie:member.cookie,body:{channelId:secret.id,body:'test'}})).response.status,403);
+  assert.equal((await sanction(owner.cookie,'lift')).response.status,200);
+  assert.equal((await api(running.url,'/api/messages',{method:'POST',cookie:member.cookie,body:{channelId:secret.id,body:'test'}})).response.status,201);
+  const invite=(await api(running.url,'/api/servers/'+server.id+'/invites',{method:'POST',cookie:owner.cookie,body:{}})).data.invite;
+  const joinAgain=()=>api(running.url,'/api/invites/'+invite.code+'/join',{method:'POST',cookie:member.cookie,body:{}});
+  for(const kind of ['kick','ban']){
+    assert.equal((await sanction(owner.cookie,kind)).response.status,200);
+    assert.equal((await api(running.url,'/api/messages?channelId='+channel.id,{cookie:member.cookie})).response.status,403);
+    if(kind==='ban'){assert.equal((await joinAgain()).response.status,403);assert.equal((await sanction(owner.cookie,'lift')).response.status,200)}
+    assert.equal((await joinAgain()).response.status,200);
+  }
   const ownerOnly=await api(running.url,`/api/channels/${channel.id}/permissions`,{method:'PUT',cookie:member.cookie,body:{roleId:role.id,permissions:{send_messages:true}}});assert.equal(ownerOnly.response.status,403);
 });
 

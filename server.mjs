@@ -8,6 +8,7 @@ import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
 import {channelPermissions} from './backend/permissions.mjs';
+import {sanctionMigration} from './backend/sanctions.mjs';
 import {adminMigration,adminRoutes} from './backend/admin.mjs';
 import {profileMigration,profileRoutes} from './backend/profiles.mjs';
 import {factorMigration,factorRoutes,verifyLoginFactor} from './backend/factors.mjs';
@@ -160,7 +161,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration,{version:13,apply(db){db.exec("ALTER TABLE channels ADD COLUMN private INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN category TEXT NOT NULL DEFAULT '';")}}
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration,{version:13,apply(db){db.exec("ALTER TABLE channels ADD COLUMN private INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN category TEXT NOT NULL DEFAULT '';")}},sanctionMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -216,11 +217,14 @@ function ensureDefaultCommunity(userId) {
       db.prepare('INSERT INTO channels(id,server_id,name,position,created_at) VALUES(?,?,?,?,?)').run(id,community.id,name,position,now());
       defaultChannelIds.set(legacy,id);
     }
-  } else {
+  } else if(!db.prepare("SELECT 1 FROM sanctions WHERE server_id=? AND user_id=? AND kind IN ('kick','ban')").get(community.id,userId)) {
     db.prepare("INSERT OR IGNORE INTO server_members(server_id,user_id,role,joined_at) VALUES(?,?,'member',?)").run(community.id,userId,now());
   }
 }
-const {canAccessChannel,hasChannelPermission}=channelPermissions(db);
+const {canAccessChannel,hasChannelPermission:roleAllows}=channelPermissions(db);
+const activeTimeout=db.prepare("SELECT 1 FROM sanctions WHERE server_id=? AND user_id=? AND kind='timeout' AND expires>?");
+const roomTimeout=db.prepare("SELECT 1 FROM channels c JOIN sanctions s ON s.server_id=c.server_id WHERE c.id=? AND s.user_id=? AND s.kind='timeout' AND s.expires>?");
+function hasChannelPermission(user,room,key){return roleAllows(user,room,key)&&!roomTimeout.get(room,user,now())}
 function canManageServer(userId, serverId) {
   const member = db.prepare('SELECT role FROM server_members WHERE server_id=? AND user_id=?').get(serverId,userId);
   return !!member && (member.role === 'owner' || member.role === 'admin');
@@ -307,7 +311,7 @@ function makeSession(userId) {
 const sessionCookie = token => `orbit_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production ? '; Secure' : ''}`;
 const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production ? '; Secure' : ''}`;
 
-const handleAdmin=adminRoutes({db,currentUser,json,body,limited,canManageServer});
+const handleAdmin=adminRoutes({db,currentUser,json,body,limited,canManageServer,onSanction(id){enforceVoiceAccess();sendToUser(id,{type:'membership-changed'})}});
 const handleProfiles=profileRoutes({db,currentUser,json,body});
 const handleFactors=factorRoutes({db,currentUser,json,body,limited,revokeOthers(req,userId){
   const keep=hashToken(cookies(req).orbit_session);
@@ -319,7 +323,7 @@ const handleContacts=contactRoutes({db,currentUser,json,body,limited,onBlock(a,b
 const handleDraft=draftRoutes({db,currentUser,json,body,canAccessChannel,canAccessConversation});
 const handleAttachment=attachmentRoutes({db,currentUser,json,canAccessChannel,hasChannelPermission,canAccessConversation,limited,sendToChannel,sendToConversation});
 const handleMessageAction=messageActions({db,currentUser,json,body,canAccessConversation,canAccessChannel,hasChannelPermission,sendToChannel,sendToConversation});
-const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID});
+const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID,activeTimeout});
 async function api(req, res, url) {
   const path = url.pathname;
   if (!['GET','HEAD'].includes(req.method)) {
@@ -570,6 +574,7 @@ async function api(req, res, url) {
     if(!user)return json(res,401,{error:'Sign in to join a community.'});
     const invite=db.prepare('SELECT * FROM server_invites WHERE code=?').get(joinRoute[1]);
     if(!invite || invite.expires_at<=now() || invite.uses>=invite.max_uses)return json(res,404,{error:'This invitation is invalid, expired, or full.'});
+    if(db.prepare("SELECT 1 FROM sanctions WHERE server_id=? AND user_id=? AND kind='ban'").get(invite.server_id,user.id))return json(res,403,{error:'Accès à cette communauté suspendu.'});
     const already=db.prepare('SELECT 1 FROM server_members WHERE server_id=? AND user_id=?').get(invite.server_id,user.id);
     if(already)return json(res,409,{error:'You are already a member of this community.'});
     db.exec('BEGIN IMMEDIATE');
@@ -577,6 +582,7 @@ async function api(req, res, url) {
       const current=db.prepare('SELECT uses,expires_at,max_uses FROM server_invites WHERE code=?').get(invite.code);
       if(!current || current.expires_at<=now() || current.uses>=current.max_uses){db.exec('ROLLBACK');return json(res,404,{error:'This invitation is invalid, expired, or full.'});}
       db.prepare("INSERT INTO server_members(server_id,user_id,role,joined_at) VALUES(?,?,'member',?)").run(invite.server_id,user.id,now());
+      db.prepare("DELETE FROM sanctions WHERE server_id=? AND user_id=? AND kind='kick'").run(invite.server_id,user.id);
       db.prepare('UPDATE server_invites SET uses=uses+1 WHERE code=?').run(invite.code);db.exec('COMMIT');
     }catch(error){db.exec('ROLLBACK');throw error;}
     return json(res,200,{ok:true,serverId:invite.server_id});
@@ -671,7 +677,7 @@ function leaveVoice(ws) {
   ws.voiceRoom=null;
 }
 function canJoinVoice(user,room){
-  return room.startsWith('dm:')?canAccessConversation(user,room.slice(3)):canAccessChannel(user,room);
+  return room.startsWith('dm:')?canAccessConversation(user,room.slice(3)):canAccessChannel(user,room)&&!roomTimeout.get(room,user,now());
 }
 function enforceVoiceAccess(){
   for(const ws of sockets){

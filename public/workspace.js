@@ -108,6 +108,21 @@
         for(const event of audit)list.append(element('p',new Date(event.created).toLocaleString()+' · '+event.action+' · '+event.detail));
       }catch(error){if(area.isConnected)feedback(error.message)}
     }
+    const sanction=element('form');sanction.className='channel-settings';
+    const target=element('input'),reason=element('input'),minutes=element('input'),kind=element('select');
+    for(const [field,title] of [[target,'Nom du membre'],[reason,'Motif de modération'],[minutes,'Durée en minutes'],[kind,'Mesure']]){
+      const label=element('label',title);label.append(field);sanction.append(label)
+    }
+    for(const [value,title] of [['timeout','Lecture seule temporaire'],['kick','Expulser'],['ban','Bannir'],['lift','Lever une sanction']]){
+      const option=element('option',title);option.value=value;kind.append(option)
+    }
+    target.required=reason.required=true;reason.maxLength=300;minutes.type='number';minutes.min=1;minutes.max=40320;minutes.value=10;
+    kind.onchange=()=>{minutes.disabled=kind.value!=='timeout'};
+    const submit=element('button','Appliquer la mesure');sanction.append(submit);area.append(sanction);
+    sanction.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
+      try{await request(url,{action:'moderate',kind:kind.value,minutes:Number(minutes.value),username:target.value.trim(),reason:reason.value});await redraw();feedback('Mesure enregistrée.')}
+      catch(error){feedback(error.message)}finally{submit.disabled=false}
+    };
     form.onsubmit=e=>{e.preventDefault();redraw()};await redraw();
   };
   window.openMemberProfile=async(username,serverId)=>{
