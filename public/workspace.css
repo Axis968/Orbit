@@ -13,3 +13,5 @@ body{font-family:Inter,"Segoe UI",sans-serif}
 @media(min-width:1000px){body.orbit-focus .app{grid-template-columns:64px 235px minmax(0,1fr)}body.orbit-focus .members{display:none}}
 body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 @media(prefers-reduced-motion:no-preference){#workspaceDialog[open]{animation:workspace-enter .14s ease-out}@keyframes workspace-enter{from{opacity:.5;transform:translateY(4px)}}}
+
+#voicePeers video:not([hidden]){display:block;width:min(220px,100%);aspect-ratio:16/9;object-fit:contain;background:#101117;border-radius:10px;margin-top:8px}#voicePeers:has(video:not([hidden])){max-height:34vh;overflow:auto}

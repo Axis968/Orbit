@@ -36,6 +36,11 @@ app.whenReady().then(async()=>{
       ctx.createMediaStreamSource(document.querySelector('#voicePeers audio').srcObject).connect(meter);ctx.resume()`,true);
     await wait(win,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.some(n=>Math.abs(n)>0.002)})()");
   }
+  for(const win of [a,b])await win.webContents.executeJavaScript("document.getElementById('voiceCamera').click()",true);
+  for(const win of [a,b])await wait(win,"(()=>{const v=document.querySelector('#voicePeers video');return v&&!v.hidden&&v.videoWidth>0&&v.getVideoPlaybackQuality().totalVideoFrames>2})()");
+  await a.webContents.executeJavaScript("document.getElementById('voiceCamera').click()");
+  await wait(b,"document.querySelector('#voicePeers video').hidden");
+  console.log('PASS remote video frames decoded in both directions and camera stopped');
   await a.webContents.executeJavaScript("document.getElementById('voiceMute').click()");
   await wait(b,"(()=>{const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);return a.every(n=>Math.abs(n)<0.002)})()");
   await a.webContents.executeJavaScript("document.getElementById('voiceLeave').click()");

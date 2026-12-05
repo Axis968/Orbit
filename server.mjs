@@ -642,12 +642,17 @@ function voiceEvent(ws,data) {
     if(typeof data.channelId!=='string'||!canJoinVoice(ws.user.id,data.channelId)){
       ws.send(JSON.stringify({type:'voice-denied',error:'Salon inaccessible.'}));return;
     }
-    ws.voiceRoom=data.channelId;
+    ws.camera=false;ws.voiceRoom=data.channelId;
     const peers=voicePeers(ws);
     if(peers.length>=8){ws.voiceRoom=null;ws.send(JSON.stringify({type:'voice-denied',error:'Le vocal est complet.'}));return}
-    const member=peer=>({id:peer.voiceId,name:peer.user.username});
+    const member=peer=>({id:peer.voiceId,name:peer.user.username,camera:!!peer.camera});
     ws.send(JSON.stringify({type:'voice-ready',channelId:ws.voiceRoom,peers:peers.map(member)}));
     for(const peer of peers)peer.send(JSON.stringify({type:'voice-member',peer:member(ws)}));
+    return;
+  }
+  if(data.type==='voice-camera'&&ws.voiceRoom&&typeof data.enabled==='boolean'&&ws.camera!==data.enabled){
+    ws.camera=data.enabled;
+    for(const peer of voicePeers(ws))peer.send(JSON.stringify({type:'voice-camera',id:ws.voiceId,enabled:data.enabled}));
     return;
   }
   if(data.type!=='voice-signal'||!ws.voiceRoom)return;
