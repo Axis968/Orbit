@@ -691,6 +691,17 @@ wss.on('connection',ws=>{
     let data;try{data=JSON.parse(raw.toString())}catch{return}
     if(!data||typeof data!=='object'||Array.isArray(data))return;
     if(typeof data.type==='string'&&data.type.startsWith('voice-')){voiceEvent(ws,data);return}
+    if(data.type==='typing'){
+      const {channelId,conversationId}=data;
+      if(!!channelId===!!conversationId||typeof (channelId||conversationId)!=='string')return;
+      const key=channelId?'channel:'+channelId:'conversation:'+conversationId;
+      if(!ws.channels.has(key)||now()<(ws.nextTyping||0))return;
+      if(channelId?!hasChannelPermission(ws.user.id,channelId,'send_messages'):!canAccessConversation(ws.user.id,conversationId))return;
+      ws.nextTyping=now()+1800;
+      const event={type:'typing',channelId,conversationId,username:ws.user.username};
+      if(channelId)sendToChannel(channelId,event);else sendToConversation(conversationId,event);
+      return;
+    }
     if(data.type==='subscribe' && (typeof data.channelId==='string'||typeof data.conversationId==='string')) {
       const channelId=data.channelId,conversationId=data.conversationId;
       if ((channelId!==undefined && typeof channelId!=='string') || (conversationId!==undefined && typeof conversationId!=='string') || Boolean(channelId)===Boolean(conversationId))return;

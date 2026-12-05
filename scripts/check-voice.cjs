@@ -66,6 +66,9 @@ app.whenReady().then(async()=>{
     await wait(win,"document.getElementById('voiceStatus').textContent==='Micro connecté'");
   }
   await checkAudio();
+  await a.webContents.executeJavaScript("document.getElementById('messageText').value='Salut';document.getElementById('messageText').dispatchEvent(new Event('input'))");
+  await wait(b,"!document.getElementById('typingState').hidden");
+  await wait(b,"document.getElementById('typingState').hidden");
   await a.webContents.executeJavaScript("document.getElementById('recordClip').click()",true);
   await wait(a,"document.getElementById('recordClip').textContent==='Envoyer le vocal'");
   await new Promise(resolve=>setTimeout(resolve,950));

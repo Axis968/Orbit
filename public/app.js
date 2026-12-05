@@ -61,6 +61,7 @@ async function enterApp(user){
 }
 async function exitApp(expired=false){
   cancelClip();
+  clearTyping();
   OrbitVoice.reset();
   if(!expired){try{await request('/api/logout',{})}catch(error){showToast(error.message);return}}
   server=channel=activeConversation=subscribedRoom=null;servers=[];conversations=[];searchInput.value='';$('messageText').value='';$('memberList').replaceChildren();$('memberNote').textContent='';applyMessageSearch();if($('actionDialog').open)$('actionDialog').close();
@@ -149,6 +150,7 @@ function syncSubscription(){
 let historyGeneration=0;
 function refreshHistory(){
   cancelClip();
+  clearTyping();
   historyGeneration++;
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
   if(channel)loadMessages();else if(activeConversation)loadConversationMessages();
@@ -158,7 +160,7 @@ function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
   connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();refreshHistory();OrbitVoice.restored()});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
   connection.addEventListener('close',event=>{if(socket!==connection)return;OrbitVoice.interrupted();socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }
@@ -225,6 +227,17 @@ async function uploadMedia(files){
     }catch(error){showToast(error.message)}
   }
 }
+let typingTimer,nextTyping=0;
+function clearTyping(){clearTimeout(typingTimer);$('typingState').hidden=true}
+function displayTyping(username){
+  clearTimeout(typingTimer);const label=$('typingState');
+  label.textContent=username+' écrit…';label.hidden=false;
+  typingTimer=setTimeout(clearTyping,4200);
+}
+$('messageText').addEventListener('input',()=>{
+  if(!$('messageText').value.trim()||!subscribedRoom||socket?.readyState!==WebSocket.OPEN||Date.now()<nextTyping)return;
+  nextTyping=Date.now()+2000;socket.send(JSON.stringify({type:'typing',...subscribedRoom}));
+});
 let clip=null;
 function cancelClip(){
   const old=clip;
