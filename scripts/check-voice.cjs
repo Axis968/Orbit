@@ -96,7 +96,7 @@ app.whenReady().then(async()=>{
       const capture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia=async (...args)=>{
         const media=await capture(...args);qaTracks.push(...media.getTracks());return media;
-      };`);
+      };void 0;`);
     const samples=[];
     for(let cycle=0;cycle<6;cycle++){
       for(const win of [a,b])await win.webContents.executeJavaScript("document.getElementById('voiceJoin').click()",true);
