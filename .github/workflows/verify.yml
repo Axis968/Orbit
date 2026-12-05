@@ -19,3 +19,28 @@ jobs:
       - run: npm test
       - name: Check channel and private audio
         run: .\node_modules\.bin\electron.cmd scripts/check-voice.cjs
+
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify forced TURN with real relayed media
+        shell: bash
+        run: |
+          set -eu
+          sudo apt-get -qq update
+          sudo apt-get install -y coturn
+          address=$(hostname -I | awk '{print $1}')
+          export ORBIT_TURN_SECRET=$(openssl rand -hex 32)
+          export ORBIT_TURN_URL="turn:$address:3490?transport=udp"
+          export ORBIT_ICE_POLICY=relay
+          turnserver -n --listening-port=3490 --listening-ip="$address" --relay-ip="$address" --min-port=50000 --max-port=50100 --realm=orbit-ci --use-auth-secret --static-auth-secret="$ORBIT_TURN_SECRET" --no-cli --no-tls --no-dtls --pidfile="$RUNNER_TEMP/turn.pid" >"$RUNNER_TEMP/turn.log" 2>&1 &
+          relay=$!
+          trap 'kill "$relay" 2>/dev/null || true' EXIT
+          xvfb-run -a ./node_modules/.bin/electron --no-sandbox scripts/check-voice.cjs

@@ -1,7 +1,7 @@
 const OrbitVoice=(()=>{
   const el=id=>document.getElementById(id);
   let socket,channelId,stream,joining=false,generation=0;
-  const peers=new Map();let iceServers=[],camera=null,cameraBusy=false,sourceKind=null,screenAudio=null;
+  const peers=new Map();let iceTransportPolicy="all",iceServers=[],camera=null,cameraBusy=false,sourceKind=null,screenAudio=null;
   let reconnect=false, muted=false, held=false, statsTimer=null;
   function applyMic(){
     const track=stream?.getAudioTracks()[0];
@@ -70,7 +70,7 @@ const OrbitVoice=(()=>{
     const current=++generation;joining=true;buttons();status('Autorisation du microphone…');
     try{
       const settings=await fetch('/api/ice');if(!settings.ok)throw Error();
-      const config=await settings.json();if(generation!==current)return;iceServers=config.iceServers;
+      const config=await settings.json();if(generation!==current)return;iceServers=config.iceServers;iceTransportPolicy=config.iceTransportPolicy||"all";
       const mic=await navigator.mediaDevices.getUserMedia({audio:{...deviceChoice('voiceInput'),echoCancellation:true,noiseSuppression:el('voiceNoise').checked}});
       if(generation!==current){mic.getTracks().forEach(track=>track.stop());return}
       stream=mic;listDevices();applyMic();stream.getAudioTracks()[0].onended=()=>{reset();status('Microphone déconnecté.')};
@@ -98,7 +98,7 @@ const OrbitVoice=(()=>{
   }
   function participant(member,offerer=false){
     if(peers.has(member.id))return peers.get(member.id);
-    const pc=new RTCPeerConnection({iceServers}),audio=document.createElement('audio'),label=document.createElement('span');
+    const pc=new RTCPeerConnection({iceServers,iceTransportPolicy}),audio=document.createElement('audio'),label=document.createElement('span');
     label.textContent=member.name;el('voicePeers').append(label);audio.autoplay=true;label.append(audio);routeAudio(audio).catch(()=>status('Sortie audio indisponible.'));
     const volume=document.createElement('input');volume.type='range';volume.min=0;volume.max=100;volume.value=100;volume.setAttribute('aria-label','Volume de '+member.name);volume.oninput=()=>{audio.volume=Number(volume.value)/100};label.append(volume);
     const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.controls=true;video.hidden=!member.camera;label.append(video);

@@ -11,3 +11,10 @@ test('ICE endpoints and expiring TURN credentials',()=>{
   for(const url of ['turn:relay:65536','https://relay','turn:user@relay','turns:relay?transport=udp','turn:[:::]'])assert.throws(()=>iceConfiguration({...env,ORBIT_TURN_URL:url},'a'));
   assert.throws(()=>iceConfiguration({ORBIT_TURN_SECRET:'x'},'a'));
 });
+
+test('relay-only policy requires a TURN server',async()=>{
+  const {icePolicy}=await import('../backend/ice.mjs');
+  assert.equal(icePolicy({}),'all');
+  assert.throws(()=>icePolicy({ORBIT_ICE_POLICY:'relay'}));
+  assert.equal(icePolicy({ORBIT_ICE_POLICY:'relay',ORBIT_TURN_URL:'turn:relay.example'}),'relay');
+});

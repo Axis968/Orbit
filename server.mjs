@@ -18,7 +18,7 @@ import {discussionMigration,discussions} from './backend/discussions.mjs';
 import {blockMigration,blocked,contactsMigration,contactRoutes,acceptsInvite} from './backend/contacts.mjs';
 import {draftMigration,draftRoutes} from './backend/drafts.mjs';
 import {attachmentMigration,attachmentRoutes} from './backend/attachments.mjs';
-import {iceConfiguration} from './backend/ice.mjs';
+import {iceConfiguration,icePolicy} from './backend/ice.mjs';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -349,7 +349,7 @@ async function api(req, res, url) {
   if(path==='/api/ice'&&req.method==='GET'){
     const user=currentUser(req);
     if(!user)return json(res,401,{error:'Connexion requise.'});
-    try{return json(res,200,{iceServers:iceConfiguration(process.env,user.id)})}
+    try{return json(res,200,{iceServers:iceConfiguration(process.env,user.id),iceTransportPolicy:icePolicy(process.env)})}
     catch(error){return json(res,503,{error:error.message})}
   }
   if(await handleMessageAction(req,res,path))return;

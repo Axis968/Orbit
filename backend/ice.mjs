@@ -22,3 +22,9 @@ export function iceConfiguration(env,userId,time=Date.now()){
   }
   return servers;
 }
+
+export function icePolicy(env){
+  const policy=env.ORBIT_ICE_POLICY||'all';
+  if(!['all','relay'].includes(policy)||(policy==='relay'&&!env.ORBIT_TURN_URL))throw Error('La politique de relais nécessite un serveur TURN.');
+  return policy;
+}
