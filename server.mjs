@@ -7,7 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
-import { randomBytes, randomUUID, createHmac, createHash, timingSafeEqual } from 'node:crypto';
+import {iceConfiguration} from './backend/ice.mjs';
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -316,14 +317,8 @@ async function api(req, res, url) {
   if(path==='/api/ice'&&req.method==='GET'){
     const user=currentUser(req);
     if(!user)return json(res,401,{error:'Connexion requise.'});
-    const iceServers=[];
-    if(process.env.ORBIT_STUN_URL)iceServers.push({urls:process.env.ORBIT_STUN_URL});
-    if(process.env.ORBIT_TURN_URL&&process.env.ORBIT_TURN_SECRET){
-      const username=Math.floor(now()/1000+3600)+':'+user.id;
-      const credential=createHmac('sha1',process.env.ORBIT_TURN_SECRET).update(username).digest('base64');
-      iceServers.push({urls:process.env.ORBIT_TURN_URL,username,credential});
-    }
-    return json(res,200,{iceServers});
+    try{return json(res,200,{iceServers:iceConfiguration(process.env,user.id)})}
+    catch(error){return json(res,503,{error:error.message})}
   }
   if(await handleMessageAction(req,res,path))return;
   if(await handleWorkspace(req,res,path))return;
