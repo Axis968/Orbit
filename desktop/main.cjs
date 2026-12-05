@@ -64,7 +64,13 @@ function showChat(url) {
         if(!request.userGesture||!request.videoRequested||!trusted())return complete({});
         const sources=await desktopCapturer.getSources({types:['window','screen'],thumbnailSize:{width:0,height:0}});
         const source=await chooseDisplay(sources,options=>dialog.showMessageBox(mainWindow,options));
-        complete(source&&trusted()?{video:source}:{});
+        if(!source||!trusted())return complete({});
+        let audio;
+        if(process.platform==='win32'&&request.audioRequested){
+          const answer=await dialog.showMessageBox(mainWindow,{type:'question',title:'Son du système',message:'Partager également le son de toutes les applications de ce PC ?',buttons:['Image uniquement','Partager le son'],defaultId:0,cancelId:0});
+          if(answer.response===1)audio='loopback';
+        }
+        complete(trusted()?{video:source,...(audio?{audio}:{})}:{});
       }catch(error){log('Partage indisponible',error);complete({})}
     });
     log(`Service prêt: ${url}`);

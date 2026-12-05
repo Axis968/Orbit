@@ -1,7 +1,7 @@
 const OrbitVoice=(()=>{
   const el=id=>document.getElementById(id);
   let socket,channelId,stream,joining=false,generation=0;
-  const peers=new Map();let iceServers=[],camera=null,cameraBusy=false,sourceKind=null;
+  const peers=new Map();let iceServers=[],camera=null,cameraBusy=false,sourceKind=null,screenAudio=null;
   let reconnect=false, muted=false, held=false, statsTimer=null;
   function applyMic(){
     const track=stream?.getAudioTracks()[0];
@@ -55,9 +55,9 @@ const OrbitVoice=(()=>{
     el('voiceLeave').hidden=!stream&&!reconnect&&!joining;el('voiceMute').hidden=!stream;
     el('voiceMute').textContent=!muted?'Couper le micro':'Activer le micro';
   }
-  function remove(id){const peer=peers.get(id);if(!peer)return;peers.delete(id);peer.pc.close();peer.audio.srcObject=null;peer.video.srcObject=null;peer.label.remove()}
+  function remove(id){const peer=peers.get(id);if(!peer)return;peers.delete(id);peer.pc.close();peer.audio.srcObject=null;peer.system.srcObject=null;peer.video.srcObject=null;peer.label.remove()}
   function reset(){
-    clearInterval(statsTimer);statsTimer=null;reconnect=false;muted=false;held=false;generation++;cameraBusy=false;camera?.stop();camera=null;
+    clearInterval(statsTimer);statsTimer=null;reconnect=false;muted=false;held=false;generation++;cameraBusy=false;camera?.stop();camera=null;screenAudio?.stop();screenAudio=null;
     if(stream)send({type:'voice-leave'});
     for(const id of peers.keys())remove(id);
     stream?.getTracks().forEach(track=>track.stop());stream=null;joining=false;buttons();status('Micro désactivé');
@@ -82,16 +82,17 @@ const OrbitVoice=(()=>{
     const version=generation;
     cameraBusy=true;buttons();
     try{
-      if(camera){camera.stop();camera=null}
+      if(camera){camera.stop();camera=null;screenAudio?.stop();screenAudio=null}
       else{
-        const capture=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):await navigator.mediaDevices.getUserMedia({video:{...deviceChoice('voiceVideoInput'),width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}},audio:false});
+        const capture=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}):await navigator.mediaDevices.getUserMedia({video:{...deviceChoice('voiceVideoInput'),width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}},audio:false});
         const track=capture.getVideoTracks()[0];
-        if(version!==generation){track.stop();return}
+        if(version!==generation){capture.getTracks().forEach(item=>item.stop());return}
+        screenAudio=capture.getAudioTracks()[0]||null;
         sourceKind=kind;camera=track;track.onended=()=>{if(camera===track)toggleCamera()};
       }
-      await Promise.all([...peers.values()].map(peer=>peer.videoSender?.replaceTrack(camera)));
+      await Promise.all([...peers.values()].flatMap(peer=>[peer.videoSender?.replaceTrack(camera),peer.screenSender?.replaceTrack(screenAudio)]));
       if(version===generation)send({type:'voice-camera',enabled:!!camera});
-    }catch(error){if(version===generation){camera?.stop();camera=null;send({type:'voice-camera',enabled:false});status('Caméra indisponible. Vérifie le périphérique et son autorisation.')}}
+    }catch(error){if(version===generation){camera?.stop();camera=null;screenAudio?.stop();screenAudio=null;send({type:'voice-camera',enabled:false});status('Caméra indisponible. Vérifie le périphérique et son autorisation.')}}
     finally{if(version===generation){cameraBusy=false;buttons()}}
   }
   function participant(member,offerer=false){
@@ -100,11 +101,14 @@ const OrbitVoice=(()=>{
     label.textContent=member.name;el('voicePeers').append(label);audio.autoplay=true;label.append(audio);routeAudio(audio).catch(()=>status('Sortie audio indisponible.'));
     const volume=document.createElement('input');volume.type='range';volume.min=0;volume.max=100;volume.value=100;volume.setAttribute('aria-label','Volume de '+member.name);volume.oninput=()=>{audio.volume=Number(volume.value)/100};label.append(volume);
     const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.controls=true;video.hidden=!member.camera;label.append(video);
-    const peer={pc,audio,label,video,pending:[],chain:Promise.resolve()};peer.stats=document.createElement('small');peer.stats.setAttribute('aria-label','Latence aller-retour');label.append(peer.stats);peers.set(member.id,peer);
+    const system=document.createElement('audio');system.autoplay=true;label.append(system);routeAudio(system).catch(()=>status('Sortie audio indisponible.'));volume.oninput=()=>{audio.volume=system.volume=Number(volume.value)/100};
+    const peer={pc,audio,system,label,video,pending:[],chain:Promise.resolve()};peer.stats=document.createElement('small');peer.stats.setAttribute('aria-label','Latence aller-retour');label.append(peer.stats);peers.set(member.id,peer);
     for(const track of stream.getTracks())pc.addTrack(track,stream);
-    if(offerer)peer.videoSender=pc.addTransceiver(camera||'video',{direction:'sendrecv'}).sender;
+    if(offerer){peer.videoSender=pc.addTransceiver(camera||'video',{direction:'sendrecv'}).sender;peer.screenSender=pc.addTransceiver(screenAudio||'audio',{direction:'sendrecv'}).sender}
     pc.onicecandidate=event=>{if(event.candidate)send({type:'voice-signal',to:member.id,signal:event.candidate.toJSON()})};
-    pc.ontrack=event=>{if(event.track.kind==='video'){video.srcObject=new MediaStream([event.track]);return}audio.srcObject=new MediaStream([event.track]);audio.play().catch(()=>status('Lecture audio bloquée par le navigateur.'))};
+    pc.ontrack=event=>{if(event.track.kind==='video'){video.srcObject=new MediaStream([event.track]);return}const audioSlots=pc.getTransceivers().filter(slot=>slot.receiver.track.kind==='audio');
+      const output=event.transceiver===audioSlots[1]?system:audio;
+      output.srcObject=new MediaStream([event.track]);output.play().catch(()=>status('Lecture audio bloquée par le navigateur.'))};
     pc.onconnectionstatechange=()=>{if(peers.get(member.id)===peer)label.firstChild.textContent=member.name+' · '+({connected:'en ligne',failed:'échec réseau',disconnected:'interrompu'}[pc.connectionState]||'connexion')};
     return peer;
   }
@@ -132,6 +136,8 @@ const OrbitVoice=(()=>{
             await pc.setRemoteDescription(signal);
             for(const candidate of pending.splice(0))await pc.addIceCandidate(candidate);
             if(signal.type==='offer'){
+              const sharing=pc.getTransceivers().filter(slot=>slot.receiver.track.kind==='audio')[1];
+              if(sharing){sharing.direction='sendrecv';peer.screenSender=sharing.sender;await sharing.sender.replaceTrack(screenAudio)}
               const video=pc.getTransceivers().find(item=>item.receiver.track.kind==='video');
               if(video){video.direction='sendrecv';peer.videoSender=video.sender;await video.sender.replaceTrack(camera)}
               await description(pc,data.from,'answer');
@@ -145,7 +151,7 @@ const OrbitVoice=(()=>{
     el('voiceOutputLabel').hidden=typeof HTMLMediaElement.prototype.setSinkId!=='function';
     el('callOptions').ontoggle=()=>{if(el('callOptions').open)listDevices()};
     navigator.mediaDevices?.addEventListener('devicechange',listDevices);
-    el('voiceOutput').onchange=()=>Promise.all([...peers.values()].map(peer=>routeAudio(peer.audio))).catch(()=>status('Impossible de sélectionner cette sortie.'));
+    el('voiceOutput').onchange=()=>Promise.all([...peers.values()].flatMap(peer=>[routeAudio(peer.audio),routeAudio(peer.system)])).catch(()=>status('Impossible de sélectionner cette sortie.'));
     const release=()=>{held=false;applyMic()};
     el('voicePtt').onchange=release;
     document.addEventListener('keydown',event=>{
