@@ -241,6 +241,17 @@ test('community membership, channel permissions, realtime messages, and persiste
   socket.send(JSON.stringify({type:'subscribe',conversationId:dmId}));let dmSubscribed=false;while(!dmSubscribed){const [raw]=await once(socket,'message');dmSubscribed=JSON.parse(raw).type==='subscribed'}
   const dmPush=once(socket,'message');const dmPost=await api(running.url,`/api/conversations/${dmId}/messages`,{method:'POST',cookie:b.cookie,body:{body:'En privé'}});assert.equal(dmPost.response.status,201);const dmEvent=JSON.parse((await dmPush)[0]);assert.equal(dmEvent.message.conversationId,dmId);assert.equal(dmEvent.message.body,'En privé');
   const group=await api(running.url,'/api/conversations',{method:'POST',cookie:ownerCookie,body:{usernames:['MemberTest','OtherTest'],name:'Groupe de test'}});assert.equal(group.response.status,201);assert.equal(group.data.conversation.kind,'group');
+  const groupPath='/api/conversations/'+group.data.conversation.id+'/messages';
+  const sent=await api(running.url,groupPath,{method:'POST',cookie:c.cookie,body:{body:'Message du groupe'}});
+  assert.equal(sent.response.status,201);
+  for(const cookie of [ownerCookie,b.cookie,c.cookie]){
+    const history=await api(running.url,groupPath,{cookie});
+    assert.ok(history.data.messages.some(item=>item.id===sent.data.message.id));
+  }
+  const guest=await api(running.url,'/api/register',{method:'POST',body:{username:'GroupGuest',password:'OrbitPassword2026!'}});
+  assert.equal(guest.response.status,201);
+  assert.equal((await api(running.url,groupPath,{cookie:guest.cookie})).response.status,403);
+  assert.equal((await api(running.url,groupPath,{method:'POST',cookie:guest.cookie,body:{body:'Accès refusé'}})).response.status,403);
   assert.equal((await contact(b.cookie,{action:'block',username:'OwnerTest'})).response.status,200);
   assert.equal((await api(running.url,'/api/conversations/'+dmId+'/messages',{cookie:ownerCookie})).response.status,403);
   assert.equal((await contact(ownerCookie,{action:'request',username:'MemberTest'})).response.status,403);
