@@ -142,7 +142,18 @@ function renderConversations(){
   const list=$('conversationList');list.replaceChildren();
   for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);appendUnread(button,'conversation:'+item.id);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
+let roomAnimation;
+function enterRoom(){
+  roomAnimation?.cancel();
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    roomAnimation=document.querySelector('.channel-heading').animate(
+      [{opacity:0.45,transform:'translateY(3px)'},{opacity:1,transform:'none'}],
+      {duration:150,easing:'ease-out'}
+    );
+  }
+}
 function selectConversation(item){
+  if(activeConversation?.id!==item.id)enterRoom();
   resetPage();
   cancelClip();clearTyping();
   OrbitVoice.select('dm:'+item.id);
@@ -152,6 +163,7 @@ function selectConversation(item){
   loadConversationMessages();
 }
 function selectChannel(item){
+  if(channel?.id!==item.id)enterRoom();
   resetPage();
   cancelClip();clearTyping();
   OrbitVoice.select(item.id);

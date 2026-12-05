@@ -113,6 +113,11 @@ try {
     console.log('PASS Keyboard message menu and focus restoration');
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
+    for(const reduced of [true,false]){
+      await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]});
+      assert.equal(await evaluate("enterRoom();document.querySelector('.channel-heading').getAnimations().length"),reduced?0:1);
+    }
+    await call('Emulation.setEmulatedMedia',{features:[]});
     await click('openAppearance');
     await evaluate("const slider=document.getElementById('readingSize');slider.value='18';slider.dispatchEvent(new Event('input'));document.getElementById('compactMessages').click()");
     await wait("getComputedStyle(document.querySelector('.message-body p')).fontSize==='18px' && getComputedStyle(document.querySelector('.message')).paddingTop==='3px'");
