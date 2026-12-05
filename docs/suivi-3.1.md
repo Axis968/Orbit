@@ -13,7 +13,7 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 | Sélection micro, caméra, sortie | Partiel | `public/voice.js` | Énumération testée avec périphériques virtuels dans V. Routage vers un second casque physique à vérifier. |
 | Suppression du bruit et push-to-talk | Partiel | `public/voice.js` | Silence et retour du signal avec Ctrl droit dans V. Efficacité acoustique du filtrage à mesurer. |
 | Statistiques réseau en temps réel | Partiel | `public/voice.js` | RTT lu via getStats. Précision sur réseau dégradé à mesurer. |
-| Optimisation des appels collectifs | À valider | `public/voice.js`, `server.mjs` | Architecture maillée. Pas de mesure de capacité en groupe. |
+| Optimisation des appels collectifs | Partiel | public/voice.js, scripts/check-voice.cjs | Trois clients et six pistes PCM vérifiés dans V. Charge au-delà de trois participants à mesurer. |
 
 ## Messagerie
 
@@ -25,13 +25,13 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 | Réponses aux messages | Testé | `backend/discussions.mjs`, `public/workspace.js` | Réponse persistée et relue via API dans I. |
 | Réactions emoji | Testé | `backend/discussions.mjs`, `public/workspace.js` | Activation idempotente et comptage dans I. |
 | Threads | Testé | `backend/discussions.mjs`, `public/workspace.js` | Fil rattaché à son message, accès par conversation dans I. |
-| Mentions | Ouvert | — | Acheminement vers le membre concerné à implémenter. |
+| Mentions | Testé | server.mjs | Persistance de la notification et isolation des destinataires dans I. |
 | Messages épinglés | Testé | `backend/discussions.mjs`, `public/workspace.js` | Épinglage et filtre par épingle dans I. |
-| Indicateurs de saisie | Ouvert | — | Diffusion éphémère à implémenter. |
+| Indicateurs de saisie | Testé | server.mjs, public/app.js | Affichage sur le second client puis expiration dans V. |
 | Recherche avancée | Testé | `backend/discussions.mjs` | Recherche sur l’historique par texte, auteur et épingle dans I. |
 | Brouillons persistants | Testé | `backend/drafts.mjs`, `public/app.js` | Texte restauré après redémarrage du client empaqueté dans P. |
 | Notifications et non-lus | Partiel | `server.mjs`, `public/app.js` | Livraison unique et lecture des rappels dans I. Compteur par salon à implémenter. |
-| Markdown complet | Ouvert | `public/app.js` | Rendu de texte brut. |
+| Markdown complet | Partiel | public/markdown.js, test/markdown.test.mjs | Tables, citations, code et liens filtrés dans I. Fils à compléter. |
 
 ## Fonctionnalités sociales
 
@@ -39,10 +39,10 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 |---|---|---|---|
 | Système d’amis | Testé | `backend/contacts.mjs`, `public/workspace.js` | Liste et acceptation dans I. |
 | Demandes d’amis | Testé | `backend/contacts.mjs`, `public/workspace.js` | Demande et rejet d’une auto-acceptation dans I. |
-| Blocage et signalement | Ouvert | — | Parcours de protection et de traitement à implémenter. |
-| Profils personnalisables | Ouvert | — | Édition des fiches à implémenter. |
-| Bannières, biographies et badges | Ouvert | — | Stockage, droits et rendu à implémenter. |
-| Statuts personnalisés | Ouvert | — | Édition et diffusion à implémenter. |
+| Blocage et signalement | Testé | backend/contacts.mjs, backend/admin.mjs | Blocage, refus des MP, déblocage, transmission et clôture des signalements dans I. |
+| Profils personnalisables | Testé | backend/profiles.mjs, public/workspace.js | Profil modifié puis consulté par un second compte dans I. |
+| Bannières, biographies et badges | Partiel | backend/profiles.mjs | Bannières de couleur et biographies dans I. Badges à réaliser. |
+| Statuts personnalisés | Partiel | backend/profiles.mjs | Statut enregistré avec expiration dans I. Rafraîchissement après expiration à vérifier. |
 | Conversations privées de groupe | Partiel | `server.mjs`, `public/app.js` | Contrôle d’appartenance et MP testés. Parcours de groupe complet à valider. |
 | Confidentialité | Testé | `backend/contacts.mjs`, `server.mjs` | Restriction aux amis lors de la création de conversations dans I. |
 
@@ -55,9 +55,9 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 | Salons privés | Partiel | `server.mjs` | Salon masqué par dérogation testée dans I. Création privée par défaut à compléter. |
 | Catégories | Ouvert | — | Organisation hiérarchique à implémenter. |
 | Bannissements, expulsions et timeouts | Ouvert | — | Sanctions et révocation immédiate des accès à implémenter. |
-| Journal d’audit | Ouvert | — | Historique des actions administratives à implémenter. |
+| Journal d’audit | Partiel | backend/admin.mjs | Historique filtrable et résolution de signalements dans I. Couverture des autres actions à étendre. |
 | Protection anti-spam | Partiel | `server.mjs`, `backend/contacts.mjs`, `backend/attachments.mjs` | Limites de fréquence et quotas présents. Charge distribuée à tester. |
-| Tableau de bord administrateur | Ouvert | — | Commandes de rôles disponibles. Tableau de bord à réaliser. |
+| Tableau de bord administrateur | Partiel | backend/admin.mjs, public/workspace.js | Consultation et traitement des signalements. Droits vérifiés dans I. |
 | Invitations configurables | Testé | `server.mjs`, `public/app.js` | Limites de durée, nombre d’utilisations et adhésion dans I et P. |
 
 ## Interface
@@ -67,7 +67,7 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 | Design system | Partiel | `public/styles.css`, `public/workspace.css` | Styles et thèmes existants. Audit de cohérence global à réaliser. |
 | Animations optimisées | À valider | `public/styles.css` | Profilage GPU et mouvements réduits à effectuer. |
 | Icônes harmonisées | Ouvert | `public/index.html` | Commandes existantes à harmoniser. |
-| Menus contextuels | Ouvert | `public/app.js` | Actions par message disponibles. Menu contextuel à réaliser. |
+| Menus contextuels | À valider | public/message-menu.js, scripts/check-installed.mjs | Clic droit et Maj+F10, commandes du message et restitution du focus. Test sur paquets en cours. |
 | Transitions de pages | Ouvert | — | Parcours et réduction du mouvement à réaliser. |
 | Paramètres repensés | Partiel | `public/workspace.js`, `public/voice.js` | Sécurité du compte, confidentialité et périphériques disponibles dans des panneaux distincts. |
 | Personnalisation avancée des thèmes | Partiel | `public/workspace.js`, `public/workspace.css` | Persistance du thème dans P. Éditeur avancé à compléter. |
@@ -80,7 +80,7 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 
 | Fonction | État | Implémentation | Validation et travail restant |
 |---|---|---|---|
-| TOTP et codes de récupération | Partiel | `backend/factors.mjs`, `test/factors.test.mjs` | Vecteur TOTP, refus de réutilisation et récupération à usage unique testés. Parcours complet à confirmer. |
+| TOTP et codes de récupération | Testé | backend/factors.mjs, test/realtime.test.mjs | Enrôlement, connexion avec facteur, réauthentification, anti-rejeu et récupération dans I. |
 | Sécurité des uploads | Testé | `backend/attachments.mjs` | Signature du conteneur, plafond, contrôle des droits et refus de type dans I. Pas d’analyse antivirus. |
 | Vérification systématique des permissions | Partiel | `server.mjs`, `backend/permissions.mjs` | Contrôles négatifs sur salons, médias, rôles, sessions et conversations dans I. Audit exhaustif restant. |
 | Protections XSS, IPC, SSRF, WebSocket | Partiel | `desktop/main.cjs`, `server.mjs`, `public/app.js` | Rendu texte, origine et contrôle des accès. Tests de non-régression des quatre surfaces à compléter. |
@@ -104,9 +104,9 @@ Candidat de développement `3.1.0-dev.1`. « Testé » couvre uniquement le scé
 
 ## Preuves reproductibles
 
-- I — [tests du serveur, de SQLite, des médias, des conversations et des facteurs](https://github.com/Axis968/Orbit/actions/runs/47516288757). Exécuter `npm ci` puis `npm test` avec Node 22.
-- V — [deux clients Electron avec périphériques virtuels](https://github.com/Axis968/Orbit/actions/runs/47516487529). Le test mesure le PCM reçu, décode des images vidéo et lit un message vocal envoyé au second client.
-- P — [installation Windows](https://github.com/Axis968/Orbit/actions/runs/47515923543) et [extraction Linux et macOS](https://github.com/Axis968/Orbit/actions/runs/47515923559). Création de compte, messagerie et restauration du brouillon au redémarrage. Le test Linux extrait l’AppImage. Le ZIP macOS est testé sur Apple Silicon.
+- I — [tests du serveur, de SQLite, des médias, des conversations et des facteurs](https://github.com/Axis968/Orbit/actions/runs/47517693896). Exécuter `npm ci` puis `npm test` avec Node 22.
+- V — [appel à trois clients Electron avec périphériques virtuels](https://github.com/Axis968/Orbit/actions/runs/47517693896). Le test mesure le PCM reçu, décode des images vidéo et lit un message vocal envoyé au second client.
+- P — [installation Windows](https://github.com/Axis968/Orbit/actions/runs/47517213140) et [extraction Linux et macOS](https://github.com/Axis968/Orbit/actions/runs/47517213064). Création de compte, messagerie et restauration du brouillon au redémarrage. Le test Linux extrait l’AppImage. Le ZIP macOS est testé sur Apple Silicon.
 - B — `node scripts/bench-permissions.mjs`, SQLite en mémoire, médiane de sept séries de cent contrôles. Sur le poste de développement, pour 0, 8 et 32 rôles, Orbit 3.0 mesurait respectivement 6,25 / 31,21 / 105,37 ms. Le candidat mesurait 4,39 / 4,70 / 7,48 ms. Ces mesures concernent uniquement la vérification d’un droit d’écriture.
 
 ## Critères de publication
