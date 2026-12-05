@@ -5,6 +5,24 @@
   function button(label,action){const item=element('button',label);item.type='button';item.onclick=async()=>{try{await action()}catch(error){feedback(error.message)}};return item}
   function open(title){content.replaceChildren();feedback('');by('workspaceTitle').textContent=title;if(!dialog.open)dialog.showModal()}
   by('closeWorkspace').onclick=()=>dialog.close();
+  window.openCreateChannel=community=>{
+    open('Créer un salon');
+    const form=element('form');form.className='channel-settings';
+    function field(title,control){const label=element('label',title);label.append(control);form.append(label);return control}
+    const name=field('Nom du salon',element('input'));name.required=true;name.maxLength=48;name.id='channelNameInput';
+    const category=field('Catégorie',element('input'));category.maxLength=48;category.id='channelCategory';
+    const kind=field('Type',element('select'));
+    for(const [value,title] of [['text','Discussion'],['forum','Forum']]){const opt=element('option',title);opt.value=value;kind.append(opt)}
+    const restricted=field('Salon privé · accès sur autorisation de rôle',element('input'));restricted.type='checkbox';
+    const submit=element('button','Créer');submit.type='submit';submit.id='saveChannel';form.append(submit);
+    form.onsubmit=async event=>{
+      event.preventDefault();submit.disabled=true;
+      try{const result=await request('/api/servers/'+community.id+'/channels',{name:name.value,category:category.value,kind:kind.value,private:restricted.checked});
+        if(server?.id===community.id){server.channels.push(result.channel);renderChannels();selectChannel(result.channel)}dialog.close()
+      }catch(error){feedback(error.message)}finally{submit.disabled=false}
+    };
+    content.append(form);name.focus();
+  };
   function commands(){
     open('Aller à…');
     const input=element('input'),list=element('div');input.type='search';input.placeholder='Salon, communauté ou conversation';input.setAttribute('aria-label',input.placeholder);

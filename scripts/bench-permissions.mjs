@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import {channelPermissions} from '../backend/permissions.mjs';
 // Independent fixture. Legacy evaluator copied from Orbit 3.0.0.
 const db=new DatabaseSync(':memory:');
-db.exec(`CREATE TABLE channels(id PRIMARY KEY,name,server_id,kind,topic);
+db.exec(`CREATE TABLE channels(id PRIMARY KEY,name,server_id,kind,topic,private DEFAULT 0);
 CREATE TABLE server_members(server_id,user_id,role,PRIMARY KEY(server_id,user_id));
 CREATE TABLE member_custom_roles(server_id,user_id,role_id,PRIMARY KEY(server_id,user_id,role_id));
 CREATE TABLE channel_role_permissions(channel_id,role_id,permissions,PRIMARY KEY(channel_id,role_id));
 CREATE TABLE server_roles(id PRIMARY KEY,server_id,permissions);
-INSERT INTO channels VALUES('c','general','s','text','');INSERT INTO server_members VALUES('s','u','member')`);
+INSERT INTO channels VALUES('c','general','s','text','',0);INSERT INTO server_members VALUES('s','u','member')`);
 function canAccessChannel(userId, channelId) {
   const channel=db.prepare('SELECT c.id,c.name,c.server_id,c.kind,c.topic,m.role FROM channels c JOIN server_members m ON m.server_id=c.server_id WHERE c.id=? AND m.user_id=?').get(channelId,userId);
   if(!channel)return null;

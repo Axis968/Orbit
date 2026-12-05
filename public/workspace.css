@@ -40,3 +40,5 @@ body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 #messageMenu button { display:block; width:100%; text-align:start; border:0; background:transparent; color:inherit; border-radius:6px; padding:7px 12px; cursor:pointer }
 #messageMenu button:is(:hover,:focus-visible) { background:var(--panel); outline:1px solid var(--accent) }
 .message:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+
+#workspaceContent .channel-settings { display:grid; gap:12px } .channel-settings label { justify-content:space-between }

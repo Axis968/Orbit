@@ -87,7 +87,7 @@ try {
     await wait(el('connectionState')+".classList.contains('connected')");
     await click('createServer');await answer('Windows QA');
     await wait(el('serverName')+".textContent==='Windows QA'");
-    await click('createChannel');await answer('controle');await answer('texte');await heading('controle');
+    await click('createChannel');await fill('channelNameInput','controle');await fill('channelCategory','Atelier');await click('saveChannel');await heading('controle');await wait("Array.from(document.querySelectorAll('h3')).some(h=>h.textContent==='Atelier')");
     await fill('messageText','Installation vérifiée');await evaluate(el('messageForm')+'.requestSubmit()');
     await wait(countMessage('Installation vérifiée')+'===1');
     await fill('messageText','Brouillon de test');await evaluate(el('messageForm')+'.requestSubmit()');

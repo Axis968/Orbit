@@ -87,7 +87,11 @@ function selectServer(item){
 }
 function renderChannels(){
   const list=$('channelList');list.replaceChildren();
-  for(const item of server?.channels||[]){const button=document.createElement('button');button.className='channel'+(item.id===channel?.id?' active':'');button.dataset.channelId=item.id;button.innerHTML=`<span>${item.kind==='forum'?'≡':'#'}</span>`;const label=document.createTextNode(` ${item.name}`);button.append(label);button.addEventListener('click',()=>selectChannel(item));list.append(button)}
+  const groups=new Map();
+  for(const item of server?.channels||[]){const key=item.category||'';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
+  for(const [category,items] of groups){
+    if(category){const title=document.createElement('h3');title.className='section-label';title.textContent=category;list.append(title)}
+    for(const item of items){const button=document.createElement('button');button.className='channel'+(item.id===channel?.id?' active':'');button.dataset.channelId=item.id;button.innerHTML=`<span>${item.kind==='forum'?'≡':'#'}</span>`;const label=document.createTextNode(` ${item.name}`);button.append(label);button.addEventListener('click',()=>selectChannel(item));list.append(button)}}
   $('createChannel').disabled=!server?.canManage;
   $('manageRoles').disabled=!server?.canManage;
 }
@@ -308,7 +312,7 @@ $('createConversation').addEventListener('click',async()=>{
   const name=usernames.length>1?await ask('Nom du groupe (2 à 48 caractères)'):'';if(usernames.length>1&&name===null)return;
   try{const {conversation}=await request('/api/conversations',{usernames,name});await loadConversations();const selected=conversations.find(item=>item.id===conversation.id);if(selected)selectConversation(selected)}catch(error){showToast(error.message)}
 });
-$('createChannel').addEventListener('click',async()=>{if(!server?.canManage)return;const name=await ask('Nom du salon (lettres, chiffres ou tirets)');if(name===null)return;const type=await ask('Type de salon (texte ou forum)','texte');if(type===null)return;const kind=type.trim().toLowerCase();if(!['texte','forum'].includes(kind)){showToast('Choisis texte ou forum.');return}try{const {channel:created}=await request(`/api/servers/${encodeURIComponent(server.id)}/channels`,{name,kind});server.channels.push(created);renderChannels();selectChannel(created)}catch(error){showToast(error.message)}});
+$('createChannel').addEventListener('click',()=>{if(server?.canManage)window.openCreateChannel(server)});
 $('notifications').addEventListener('click',async()=>{
   try{const {notifications}=await request('/api/notifications');const unread=notifications.filter(item=>!item.readAt);if(!notifications.length)showToast('Aucune notification.');else{const list=unread.slice(0,8).map(item=>`• ${item.body}`).join('\n');await actionDialog(list||'Aucune notification non lue.',{mode:'notice',accept:'Fermer'});await request('/api/notifications/read',{});refreshNotificationCount()}}
   catch(error){showToast(error.message)}

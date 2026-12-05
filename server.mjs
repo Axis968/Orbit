@@ -160,7 +160,7 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration
+  },workspaceMigration,attachmentMigration,draftMigration,contactsMigration,discussionMigration,factorMigration,profileMigration,adminMigration,blockMigration,{version:13,apply(db){db.exec("ALTER TABLE channels ADD COLUMN private INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN category TEXT NOT NULL DEFAULT '';")}}
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
@@ -487,7 +487,7 @@ async function api(req, res, url) {
       JOIN server_members m ON m.server_id=s.id WHERE m.user_id=? ORDER BY s.created_at`).all(user.id);
     for (const server of servers) {
       server.canManage = server.role === 'owner' || server.role === 'admin';
-      server.channels = db.prepare('SELECT id,name,kind,topic,position FROM channels WHERE server_id=? ORDER BY position,created_at').all(server.id).filter(item=>canAccessChannel(user.id,item.id));
+      server.channels = db.prepare('SELECT id,name,kind,topic,position,category,private FROM channels WHERE server_id=? ORDER BY position,created_at').all(server.id).filter(item=>canAccessChannel(user.id,item.id));
     }
     return json(res,200,{servers});
   }
@@ -587,10 +587,13 @@ async function api(req, res, url) {
     if (!canManageServer(user.id,serverId)) return json(res,403,{error:'Only community owners and admins can create channels.'});
     const data=await body(req), name=String(data.name||'').trim().toLowerCase().replace(/\s+/g,'-'), kind=data.kind==='forum'?'forum':'text';
     if (!/^[\p{L}\p{N}_-]{2,48}$/u.test(name)) return json(res,400,{error:'Use 2–48 letters, numbers, underscores, or hyphens.'});
+    const category=data.category??'', restricted=data.private??false;
+    if(typeof category!=='string'||category.trim().length>48||typeof restricted!=='boolean')return json(res,400,{error:'Catégorie ou visibilité invalide.'});
+    if(currentUser(req)?.id!==user.id||!canManageServer(user.id,serverId))return json(res,403,{error:'Administration requise.'});
     const id=randomUUID();
-    try { db.prepare('INSERT INTO channels(id,server_id,name,kind,position,created_at) VALUES(?,?,?,?,?,?)').run(id,serverId,name,kind,db.prepare('SELECT COALESCE(MAX(position),-1)+1 AS n FROM channels WHERE server_id=?').get(serverId).n,now()); }
+    try { db.prepare('INSERT INTO channels(id,server_id,name,kind,category,private,position,created_at) VALUES(?,?,?,?,?,?,?,?)').run(id,serverId,name,kind,category.trim(),Number(restricted),db.prepare('SELECT COALESCE(MAX(position),-1)+1 AS n FROM channels WHERE server_id=?').get(serverId).n,now()); }
     catch(error) { if (String(error.message).includes('UNIQUE')) return json(res,409,{error:'That channel name is already in use.'}); throw error; }
-    return json(res,201,{channel:{id,name,kind,topic:'',position:0}});
+    return json(res,201,{channel:{id,name,kind,category:category.trim(),private:Number(restricted),topic:'',position:0}});
   }
   if (path === '/api/messages' && req.method === 'GET') {
     const user = currentUser(req);
