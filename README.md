@@ -19,7 +19,11 @@ alternative to Discord.
 | Brute-force lockout + per-IP rate limits | ✅ Done, tested |
 | Auth + profile HTTP API | ✅ Done, tested |
 | Soft account deletion with anonymization | ✅ Done, tested |
-| Servers, channels, roles, permissions | 🔜 Phase B |
+| Permission engine (bit flags, overwrites, hierarchy) | ✅ Done, tested |
+| Servers, memberships, ownership transfer | ✅ Done, tested |
+| Invites: permanent, temporary, usage/expiry limits | ✅ Done, tested |
+| Channels: text/voice/announcement, categories, privacy | ✅ Done, tested |
+| Roles: CRUD, assignment, hierarchy, escalation guard | ✅ Done, tested |
 | WebSocket gateway, messaging, DMs | 🔜 Phase C |
 | WebRTC voice / video / screen share | 🔜 Phase D |
 | Electron client + ORBIT design system | 🔜 Phase E |
@@ -41,25 +45,77 @@ Data lives in `data/orbit.db` (override with `ORBIT_DATA_DIR`; bind host with `O
 
 ```
 src/
-  db/        SQLite bootstrap, migration runner, schema
-  auth/      Argon2id passwords, sessions, brute-force protection
-  api/       HTTP API (auth, users, sessions)
-test/        node:test suites (database + auth lifecycle)
+  db/           SQLite bootstrap, migration runner, schema
+  auth/         Argon2id passwords, sessions, brute-force protection
+  api/          HTTP API (auth, users, sessions, community routes)
+  permissions/  Permission bit engine + overwrite resolution
+  servers/      Server lifecycle, membership, invites, ownership
+  channels/     Channel/category CRUD, visibility, permission overwrites
+  roles/        Role CRUD, assignment, hierarchy enforcement
+test/           node:test suites (db, auth, permissions, community)
 ```
 
-### HTTP API (Phase A)
+### HTTP API
+
+**Auth & profile**
 
 | Method | Route | Description |
 |---|---|---|
 | POST | `/api/auth/register` | Create account; returns session token |
 | POST | `/api/auth/login` | Login (locks after 5 failures per email for 15 min) |
 | POST | `/api/auth/logout` | Revoke current session |
-| GET | `/api/users/@me` | Current user profile |
-| PATCH | `/api/users/@me` | Update display name, bio, custom status, presence, avatar |
-| POST | `/api/users/@me/password` | Change password; revokes all other sessions |
+| GET/PATCH | `/api/users/@me` | Get/update profile, presence, avatar |
+| POST | `/api/users/@me/password` | Change password; revokes other sessions |
 | GET | `/api/users/@me/sessions` | List active sessions/devices |
 | DELETE | `/api/users/@me/sessions/:id` | Revoke another device's session |
 | DELETE | `/api/users/@me` | Delete account (requires password; soft delete) |
+
+**Servers & communities**
+
+| Method | Route | Description |
+|---|---|---|
+| GET/POST | `/api/servers` | List joined servers / create server (default roles+channels) |
+| GET/PATCH/DELETE | `/api/servers/:id` | Fetch (members only) / edit (MANAGE_SERVER) / delete (owner) |
+| POST | `/api/servers/:id/transfer` | Transfer ownership |
+| GET | `/api/servers/:id/members` | Member list with roles |
+| POST | `/api/servers/:id/leave` | Leave (owner must transfer or delete first) |
+| POST | `/api/servers/:id/invites` | Create invite (max uses, expiry, temporary) |
+| GET | `/api/invites/:code` | Preview an invite |
+| POST | `/api/invites/:code/join` | Join via invite |
+
+**Channels**
+
+| Method | Route | Description |
+|---|---|---|
+| GET/POST | `/api/servers/:id/channels` | List visible channels / create (MANAGE_CHANNELS) |
+| PATCH/DELETE | `/api/channels/:id` | Edit / delete channel |
+| POST | `/api/servers/:id/categories` | Create category |
+| DELETE | `/api/categories/:id` | Delete category (channels move to uncategorized) |
+| PUT | `/api/channels/:id/overwrites` | Set role/user permission overwrite (MANAGE_ROLES) |
+
+**Roles & permissions**
+
+| Method | Route | Description |
+|---|---|---|
+| GET/POST | `/api/servers/:id/roles` | List / create roles |
+| PATCH/DELETE | `/api/roles/:id` | Edit / delete roles (hierarchy enforced) |
+| PUT/DELETE | `/api/servers/:id/members/:uid/roles/:rid` | Assign / remove a member's role |
+| GET | `/api/permissions` | Permission bit reference for clients |
+| GET | `/api/servers/:id/permissions/@me` | Your resolved server permissions |
+
+## Permission model
+
+22 permission bits (manage server/channels/roles, kick, ban, timeout, delete messages,
+mention everyone, invites, private channel access, webhooks, settings, send, view,
+voice connect/speak, reactions, attachments, history, pins). Resolution order:
+
+1. **Owner** implicitly holds everything and bypasses all overwrites.
+2. Role permissions are the **union (OR)** of every role held.
+3. Channel overwrites refine: role overwrites apply deny-then-allow per held role;
+   **user overwrites win over role overwrites**.
+4. **Banned** members hold nothing; **timed-out** members keep read-only bits.
+5. Hierarchy: non-owners may only manage roles strictly below their highest role, and
+   **can never grant permission bits they do not personally hold** (per-bit escalation guard).
 
 ## Security model
 
@@ -73,9 +129,11 @@ test/        node:test suites (database + auth lifecycle)
 - **Account deletion:** soft delete — the account is anonymized and its sessions revoked;
   message history remains referentially intact. No silent data destruction.
 - **Input handling:** all input validated server-side; JSON bodies capped at 1 MiB;
-  avatar paths reject `..` traversal.
+  avatar/icon paths reject `..` traversal.
 - **SQLite:** WAL mode, enforced foreign keys, every statement parameterized —
   no string-concatenated SQL anywhere.
+- **Authorization:** every community operation resolves permissions server-side from the
+  database; the client only receives computed results, never trust.
 
 ## Database
 
@@ -90,7 +148,6 @@ transaction with its bookkeeping row, and applied migrations are never re-run.
 
 ## Roadmap
 
-- **Phase B** — servers, memberships, invites, channels, roles + server-enforced permissions
 - **Phase C** — WebSocket gateway, messaging (edit/delete/reply/reactions/pins), DMs,
   attachments, read states, search
 - **Phase D** — WebRTC voice, video, screen share; TURN/coturn deployment guide
