@@ -17,8 +17,8 @@ export function messageActions({db,currentUser,json,body,canAccessConversation,c
       if(typeof data.body!=='string'||!data.body.trim()||data.body.trim().length>2000)return respond(400,{error:'Le texte doit contenir entre 1 et 2 000 caractères.'});
       db.prepare('UPDATE messages SET body=? WHERE id=?').run(data.body.trim(),match[1]);
     }else db.prepare('DELETE FROM messages WHERE id=?').run(match[1]);
-    const event={type:'history-changed',message:{id:match[1],channelId,conversationId}};
+    const event={type:'history-changed',message:{id:match[1],channelId,conversationId,deleted:!edit,...(edit?{body:data.body.trim()}:{})}};
     if(channelId)sendToChannel(channelId,event);else sendToConversation(conversationId,event);
-    return respond(200,{ok:true});
+    return respond(200,{ok:true,message:event.message});
   }
 }

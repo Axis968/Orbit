@@ -193,6 +193,16 @@ function syncSubscription(){
   if(subscribedRoom)socket.send(JSON.stringify({type:'subscribe',...subscribedRoom}));
 }
 let historyGeneration=0;
+const messageUpdates=new WeakMap();
+function updateVisibleMessage(change){
+  if(!change||!isSelected(change))return;
+  if(typeof change.deleted!=='boolean'){refreshHistory();return}
+  const row=$('messages').querySelector('[data-id="'+CSS.escape(change.id)+'"]');
+  if(!row)return;
+  if(change.deleted){seenIds.delete(change.id);row.remove();if(!seenIds.size)$('status').textContent='Pas encore de messages.'}
+  else messageUpdates.get(row)?.(change.body);
+  applyMessageSearch();
+}
 function refreshHistory(){
   resetPage();
   clearTyping();
@@ -205,7 +215,7 @@ function connectSocket(){
   if(!activeUser||socket?.readyState===WebSocket.CONNECTING||socket?.readyState===WebSocket.OPEN)return;
   clearTimeout(reconnectTimer);reconnectTimer=null;const protocol=location.protocol==='https:'?'wss:':'ws:',connection=new WebSocket(`${protocol}//${location.host}/socket`);socket=connection;
   connection.addEventListener('open',()=>{if(socket!==connection)return;$('connectionState').textContent='En direct';$('connectionState').className='connection-state connected';reconnectDelay=1000;subscribedRoom=null;syncSubscription();refreshHistory();scheduleUnread();OrbitVoice.restored()});
-  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed'&&isSelected(data.message))refreshHistory();if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='unread-changed')scheduleUnread();if(data.type==='membership-changed')loadServers().catch(error=>showToast(error.message));if(data.type==='contacts-changed'){loadConversations().then(()=>{if(activeConversation&&!conversations.some(room=>room.id===activeConversation.id)&&server)selectServer(server)}).catch(e=>showToast(e.message))}if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
+  connection.addEventListener('message',event=>{if(socket!==connection)return;let data;try{data=JSON.parse(event.data)}catch{return}if(data.type?.startsWith('voice-'))OrbitVoice.receive(data);if(data.type==='message'&&isSelected(data.message))addMessage(data.message);if(data.type==='history-changed')updateVisibleMessage(data.message);if(data.type==='typing'&&isSelected(data)&&data.username!==activeUser?.username)displayTyping(data.username);if(data.type==='unread-changed')scheduleUnread();if(data.type==='membership-changed')loadServers().catch(error=>showToast(error.message));if(data.type==='contacts-changed'){loadConversations().then(()=>{if(activeConversation&&!conversations.some(room=>room.id===activeConversation.id)&&server)selectServer(server)}).catch(e=>showToast(e.message))}if(data.type==='discussion')document.dispatchEvent(new CustomEvent('orbit-discussion',{detail:data.id}));if(data.type==='notification'){showToast(data.notification.body);refreshNotificationCount()}if(data.type==='error')showToast(data.error)});
   connection.addEventListener('close',event=>{if(socket!==connection)return;OrbitVoice.interrupted();socket=null;subscribedRoom=null;if(event.code===4001){exitApp(true);return}$('connectionState').textContent='Reconnexion…';$('connectionState').className='connection-state';if(activeUser&&!reconnectTimer){reconnectTimer=setTimeout(()=>{reconnectTimer=null;connectSocket()},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,30000)}});
   connection.addEventListener('error',()=>connection.close());
 }
@@ -227,6 +237,11 @@ function addMessage(message,batch=false){
   const text=document.createElement(message.attachmentType?'p':'div');
   if(message.attachmentType)text.textContent=message.body;
   else {text.className='markdown';text.innerHTML=window.orbitMarkdown.render(message.body)}
+  messageUpdates.set(row,value=>{
+    message.body=value;row.dataset.search=(message.username+' '+value).toLocaleLowerCase('fr');
+    if(message.attachmentType){text.textContent=value;const img=content.querySelector('img');if(img)img.alt=value}
+    else text.innerHTML=window.orbitMarkdown.render(value);
+  });
   content.append(byline,text);const actions=document.createElement('div');actions.className='message-actions';const copyId=document.createElement('button');copyId.type='button';copyId.title='Copier l’identifiant du message';copyId.setAttribute('aria-label','Copier l’identifiant du message');copyId.textContent='ID';copyId.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(message.id);showToast('Identifiant copié.')}catch{showToast('Copie impossible dans ce contexte.')}});const reminder=document.createElement('button');reminder.type='button';reminder.className='reminder-button';reminder.title='Créer un rappel';reminder.setAttribute('aria-label','Créer un rappel pour ce message');reminder.textContent='⏰';reminder.addEventListener('click',async()=>{const minutes=Number(await ask('Dans combien de minutes rappeler ce message ? (1 à 43 200)'));if(!Number.isInteger(minutes)||minutes<1||minutes>43200)return;try{await request('/api/reminders',{messageId:message.id,remindAt:Date.now()+minutes*60_000});showToast('Rappel enregistré.')}catch(error){showToast(error.message)}});const detail=document.createElement('button');detail.type='button';detail.textContent='Fil';detail.onclick=()=>openDiscussion(message.id);actions.append(detail,copyId,reminder);
   if(activeUser.username===message.username){
     for(const [label,method] of [['Modifier','PATCH'],['Supprimer','DELETE']]){
@@ -235,8 +250,8 @@ function addMessage(message,batch=false){
         const value=method==='PATCH'?await ask('Modifier le message',message.body):await actionDialog('Supprimer ce message ?', {mode:'confirm',accept:'Supprimer'});
         if(value===null)return;
         try{
-          await request('/api/messages/'+message.id,{previous:message.body,body:value},method);
-          if(row.isConnected)refreshHistory();
+          const result=await request('/api/messages/'+message.id,{previous:message.body,body:value},method);
+          updateVisibleMessage(result.message);
         }catch(error){showToast(error.message)}
       };
       actions.append(button);
