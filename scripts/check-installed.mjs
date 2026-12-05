@@ -141,6 +141,7 @@ try {
     const {servers}=await (await fetch(origin+'/api/servers',{headers:{cookie}})).json();
     const room=servers.find(server=>server.id===serverId).channels.find(channel=>channel.name==='controle');
     await click('createConversation');await answer('OrbitPeer');await heading('OrbitPeer');
+    await evaluate('loadServers()');await heading('OrbitPeer');
     const {conversation}=await post('/api/conversations',{usernames:['OrbitTester']});
     await post('/api/messages',{channelId:room.id,body:'Réservé au salon'});
     await post('/api/conversations/'+conversation.id+'/messages',{body:'Message du deuxième compte'});

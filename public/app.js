@@ -71,8 +71,21 @@ async function exitApp(expired=false){
   setAuthMode(false);
 }
 $('logout').addEventListener('click',()=>exitApp());
+let serverRefresh=0;
 async function loadServers(){
-  const result=await request('/api/servers');servers=result.servers;renderServers();
+  const version=++serverRefresh,user=activeUser;
+  const result=await request('/api/servers');
+  if(version!==serverRefresh||user!==activeUser)return;
+  servers=result.servers;
+  const updated=servers.find(item=>item.id===server?.id);
+  const retained=updated?.channels.find(item=>item.id===channel?.id);
+  if(activeConversation||retained){
+    server=updated||servers[0]||null;channel=retained||null;
+    $('serverName').textContent=server?.name||'Aucune communauté';
+    if(server)$('welcomeTitle').textContent='Bienvenue dans '+server.name;
+    renderServers();renderChannels();loadMembers();return;
+  }
+  renderServers();
   if(!servers.length){cancelClip();clearTyping();OrbitVoice.select(null);channel=null;server=null;historyGeneration++;syncSubscription();seenIds.clear();$('messages').querySelectorAll('.message').forEach(node=>node.remove());renderChannels();$('channelName').textContent='Aucun salon';$('serverName').textContent='Aucune communauté';return}
   const next=servers.find(item=>item.id===server?.id)||servers[0];selectServer(next);
 }
