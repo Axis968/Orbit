@@ -66,5 +66,13 @@ app.whenReady().then(async()=>{
     await wait(win,"document.getElementById('voiceStatus').textContent==='Micro connecté'");
   }
   await checkAudio();
+  await a.webContents.executeJavaScript("document.getElementById('recordClip').click()",true);
+  await wait(a,"document.getElementById('recordClip').textContent==='Envoyer le vocal'");
+  await new Promise(resolve=>setTimeout(resolve,950));
+  await a.webContents.executeJavaScript("document.getElementById('recordClip').click()",true);
+  await wait(b,"!!document.querySelector('.message audio.chat-media')");
+  await b.webContents.executeJavaScript("document.querySelector('.message audio.chat-media').play()",true);
+  await wait(b,"document.querySelector('.message audio.chat-media').currentTime>0.1");
+  console.log('PASS Recorded WebM, private delivery and playback');
   console.log('PASS Bidirectional PCM, mute and leave in channel and private conversation');
 }).then(()=>{service?.kill();app.exit(0)},error=>{console.error(error);service?.kill();app.exit(1)});

@@ -60,6 +60,7 @@ async function enterApp(user){
   try{await loadServers();await loadConversations();await refreshNotificationCount()}catch(error){showToast(error.message)}connectSocket();
 }
 async function exitApp(expired=false){
+  cancelClip();
   OrbitVoice.reset();
   if(!expired){try{await request('/api/logout',{})}catch(error){showToast(error.message);return}}
   server=channel=activeConversation=subscribedRoom=null;servers=[];conversations=[];searchInput.value='';$('messageText').value='';$('memberList').replaceChildren();$('memberNote').textContent='';applyMessageSearch();if($('actionDialog').open)$('actionDialog').close();
@@ -147,6 +148,7 @@ function syncSubscription(){
 }
 let historyGeneration=0;
 function refreshHistory(){
+  cancelClip();
   historyGeneration++;
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();
   if(channel)loadMessages();else if(activeConversation)loadConversationMessages();
@@ -170,7 +172,7 @@ function addMessage(message,batch=false){
   const date=new Date(message.createdAt),time=document.createElement('time');time.textContent=shortTime.format(date);time.title=exactTime.format(date);byline.append(name,time);
   if(message.attachmentType){
     const isImage=message.attachmentType.startsWith('image/');
-    const media=document.createElement(isImage?'img':'video');
+    const media=document.createElement(isImage?'img':message.attachmentType.startsWith('audio/')?'audio':'video');
     if(isImage){media.alt=message.body;media.loading='lazy'}else{media.controls=true;media.preload='none'}
     media.className='chat-media';media.src='/api/attachments?id='+encodeURIComponent(message.id);
     content.append(media);
@@ -223,6 +225,42 @@ async function uploadMedia(files){
     }catch(error){showToast(error.message)}
   }
 }
+let clip=null;
+function cancelClip(){
+  const old=clip;
+  clip=null;
+  if(old){
+    clearTimeout(old.timer);
+    if(old.recorder?.state==='recording')old.recorder.stop();
+    old.stream?.getTracks().forEach(track=>track.stop());
+  }
+  $('recordClip').textContent='Micro';
+  $('recordClip').setAttribute('aria-label','Enregistrer un message vocal');
+}
+$('recordClip').hidden=!window.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus')||!navigator.mediaDevices?.getUserMedia;
+$('recordClip').onclick=async()=>{
+  if(clip){if(clip.recorder?.state==='recording')clip.recorder.stop();return}
+  if(!currentRoom())return;
+  const session={};clip=session;
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(clip!==session){stream.getTracks().forEach(track=>track.stop());return}
+    session.stream=stream;
+    const recorder=new MediaRecorder(stream,{mimeType:'audio/webm;codecs=opus',audioBitsPerSecond:64000});
+    session.recorder=recorder;const chunks=[];
+    recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};
+    recorder.onerror=()=>{if(session===clip){cancelClip();showToast('Enregistrement interrompu.')}};
+    recorder.onstop=()=>{
+      if(session!==clip)return;
+      cancelClip();
+      if(chunks.length)uploadMedia([new File(chunks,['Message vocal.webm'],{type:'audio/webm'})]);
+    };
+    recorder.start();session.timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop()},60000);
+    $('recordClip').textContent='Envoyer le vocal';$('recordClip').setAttribute('aria-label','Arrêter et envoyer le message vocal');
+    showToast('Enregistrement en cours. Envoi à l’arrêt ou après une minute. Échap pour annuler.');
+  }catch(error){if(session===clip){cancelClip();showToast(error.message)}}
+};
+document.addEventListener('keydown',event=>{if(clip&&event.key==='Escape')cancelClip()});
 $('attachMedia').onclick=()=>$('mediaFile').click();
 $('mediaFile').onchange=event=>{uploadMedia(Array.from(event.target.files));event.target.value=''};
 $('messages').ondragover=event=>{if(event.dataTransfer.types.includes('Files'))event.preventDefault()};

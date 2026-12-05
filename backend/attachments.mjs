@@ -39,7 +39,8 @@ export function attachmentRoutes({db,currentUser,json,canAccessChannel,hasChanne
     try{
       const chunks=[];let size=0;
       for await(const chunk of req){size+=chunk.length;if(size>maxBytes)return fail(413,'Maximum 4 Mio.');chunks.push(chunk)}
-      const bytes=Buffer.concat(chunks),attachmentType=mediaType(bytes);
+      const bytes=Buffer.concat(chunks),detected=mediaType(bytes);
+      const attachmentType=detected==='video/webm'&&req.headers['content-type']?.split(';')[0]==='audio/webm'?'audio/webm':detected;
       if(!attachmentType)return fail(415,'Format de média non pris en charge.');
       if(currentUser(req)?.id!==user.id||!writable())return fail(403,'Envoi interdit.');
       const total=db.prepare('SELECT COALESCE(sum(length(a.bytes)),0) AS size FROM messages m JOIN attachments a ON a.message_id=m.id WHERE m.user_id=?').get(user.id).size;

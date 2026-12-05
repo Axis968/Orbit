@@ -18,7 +18,7 @@
     content.onkeydown=e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...list.children],index=buttons.indexOf(document.activeElement);buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus()};
     draw();input.focus();
   }
-  dialog.addEventListener('close',()=>{content.onkeydown=null;content.replaceChildren()});
+  dialog.addEventListener('close',()=>{if(!dialog.open){content.onkeydown=null;content.replaceChildren()}});
   document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&activeUser&&!document.querySelector('dialog[open]')){e.preventDefault();commands()}});
   by('openCommands').onclick=commands;
   by('openNotes').onclick=async()=>{
