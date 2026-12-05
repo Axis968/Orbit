@@ -21,9 +21,29 @@ const OrbitVoice=(()=>{
       peer.stats.textContent=Number.isFinite(pair?.currentRoundTripTime)?Math.round(pair.currentRoundTripTime*1000)+' ms':'';
     }catch{peer.stats.textContent=''}
   }
+  function deviceChoice(id){
+    const value=el(id).value;
+    return value?{deviceId:{exact:value}}:{};
+  }
+  async function listDevices(){
+    if(!navigator.mediaDevices?.enumerateDevices)return;
+    try{
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      for(const [kind,id] of [['audioinput','voiceInput'],['videoinput','voiceVideoInput'],['audiooutput','voiceOutput']]){
+        const select=el(id),previous=select.value;
+        const options=devices.filter(item=>item.kind===kind&&item.deviceId&&item.deviceId!=='default');
+        select.replaceChildren(new Option('Par défaut',''),...options.map((item,i)=>new Option(item.label||'Périphérique '+(i+1),item.deviceId)));
+        if(options.some(item=>item.deviceId===previous))select.value=previous;
+      }
+    }catch{status('Liste des périphériques indisponible.')}
+  }
+  async function routeAudio(audio){
+    if(typeof audio.setSinkId==='function')await audio.setSinkId(el('voiceOutput').value);
+  }
   function send(data){const ws=socket();if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
   function status(text){el('voiceStatus').textContent=text}
   function buttons(){
+    el('voiceInput').disabled=joining||!!stream;el('voiceVideoInput').disabled=cameraBusy||!!camera;
     el('voiceScreen').hidden=!stream||!navigator.mediaDevices?.getDisplayMedia;
     el('voiceScreen').textContent=camera&&sourceKind==='screen'?'Arrêter le partage':'Partager l’écran';
     el('voiceScreen').disabled=cameraBusy||!!camera&&sourceKind!=='screen';
@@ -50,9 +70,9 @@ const OrbitVoice=(()=>{
     try{
       const settings=await fetch('/api/ice');if(!settings.ok)throw Error();
       const config=await settings.json();if(generation!==current)return;iceServers=config.iceServers;
-      const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:el('voiceNoise').checked}});
+      const mic=await navigator.mediaDevices.getUserMedia({audio:{...deviceChoice('voiceInput'),echoCancellation:true,noiseSuppression:el('voiceNoise').checked}});
       if(generation!==current){mic.getTracks().forEach(track=>track.stop());return}
-      stream=mic;applyMic();stream.getAudioTracks()[0].onended=()=>{reset();status('Microphone déconnecté.')};
+      stream=mic;listDevices();applyMic();stream.getAudioTracks()[0].onended=()=>{reset();status('Microphone déconnecté.')};
       if(!send({type:'voice-join',channelId}))throw Error();
       buttons();status('Connexion au vocal…');
     }catch(error){if(generation===current){reset();status(error.name==='NotAllowedError'?'Accès au microphone refusé.':'Microphone ou connexion indisponible.')}}
@@ -64,7 +84,7 @@ const OrbitVoice=(()=>{
     try{
       if(camera){camera.stop();camera=null}
       else{
-        const capture=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}},audio:false});
+        const capture=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):await navigator.mediaDevices.getUserMedia({video:{...deviceChoice('voiceVideoInput'),width:{ideal:640},height:{ideal:360},frameRate:{ideal:20}},audio:false});
         const track=capture.getVideoTracks()[0];
         if(version!==generation){track.stop();return}
         sourceKind=kind;camera=track;track.onended=()=>{if(camera===track)toggleCamera()};
@@ -77,7 +97,7 @@ const OrbitVoice=(()=>{
   function participant(member,offerer=false){
     if(peers.has(member.id))return peers.get(member.id);
     const pc=new RTCPeerConnection({iceServers}),audio=document.createElement('audio'),label=document.createElement('span');
-    label.textContent=member.name;el('voicePeers').append(label);audio.autoplay=true;label.append(audio);
+    label.textContent=member.name;el('voicePeers').append(label);audio.autoplay=true;label.append(audio);routeAudio(audio).catch(()=>status('Sortie audio indisponible.'));
     const volume=document.createElement('input');volume.type='range';volume.min=0;volume.max=100;volume.value=100;volume.setAttribute('aria-label','Volume de '+member.name);volume.oninput=()=>{audio.volume=Number(volume.value)/100};label.append(volume);
     const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.controls=true;video.hidden=!member.camera;label.append(video);
     const peer={pc,audio,label,video,pending:[],chain:Promise.resolve()};peer.stats=document.createElement('small');peer.stats.setAttribute('aria-label','Latence aller-retour');label.append(peer.stats);peers.set(member.id,peer);
@@ -122,6 +142,10 @@ const OrbitVoice=(()=>{
     }catch{if(generation===current)status('Connexion audio interrompue. Quitte puis rejoins le vocal.')}
   }
   function init(getSocket){
+    el('voiceOutputLabel').hidden=typeof HTMLMediaElement.prototype.setSinkId!=='function';
+    el('callOptions').ontoggle=()=>{if(el('callOptions').open)listDevices()};
+    navigator.mediaDevices?.addEventListener('devicechange',listDevices);
+    el('voiceOutput').onchange=()=>Promise.all([...peers.values()].map(peer=>routeAudio(peer.audio))).catch(()=>status('Impossible de sélectionner cette sortie.'));
     const release=()=>{held=false;applyMic()};
     el('voicePtt').onchange=release;
     document.addEventListener('keydown',event=>{

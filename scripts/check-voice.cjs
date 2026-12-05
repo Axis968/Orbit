@@ -50,6 +50,8 @@ app.whenReady().then(async()=>{
   }
   await a.webContents.executeJavaScript("socket.close()");
   await wait(a,"document.getElementById('voiceStatus').textContent==='Micro connecté' && document.querySelector('#voicePeers audio')?.srcObject?.active");
+  await a.webContents.executeJavaScript("document.getElementById('callOptions').open=true");
+  await wait(a,"document.getElementById('voiceInput').options.length>1 && document.getElementById('voiceVideoInput').options.length>1");
   await checkAudio();
   const id=await a.webContents.executeJavaScript("request('/api/conversations',{usernames:['VoiceBob']}).then(result=>result.conversation.id)");
   for(const win of [a,b]){

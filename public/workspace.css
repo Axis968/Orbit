@@ -29,3 +29,5 @@ body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
 .auth-card .logo,.mark{font-family:Georgia,serif;background:transparent;color:var(--accent);border:2px solid currentColor;border-radius:50%;transform:rotate(-18deg);font-style:italic}
 .auth-shell{background:radial-gradient(ellipse at 18% 80%,#3b3557 0%,transparent 44%),radial-gradient(ellipse at 85% 20%,#19393e 0%,transparent 42%),#101117}
 .auth-card{box-shadow:0 20px 70px #0005}.message-actions button{min-height:26px}
+
+.call-options{position:relative;font-size:.85rem}.call-options summary{cursor:pointer;padding:.4rem}.call-options[open]{flex-basis:100%}.call-options label{display:inline-flex;align-items:center;gap:.45rem;margin:.4rem}.call-options select{max-width:16rem;font:inherit;color:inherit;background:var(--panel,#272832)}#voicePeers small{margin-inline-start:.5rem;font-variant-numeric:tabular-nums}
