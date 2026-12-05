@@ -1,0 +1,15 @@
+body{font-family:Inter,"Segoe UI",sans-serif}
+.workspace-launch,.toolbelt button{cursor:pointer;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.workspace-launch{margin:12px 12px 5px;padding:9px;text-align:left;display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.workspace-launch kbd{font-size:10px;color:var(--muted)}
+.toolbelt{display:flex;gap:4px;padding:4px 12px 12px}.toolbelt button{padding:5px 8px;flex:1;font-size:12px}
+.channel.active{box-shadow:inset 3px 0 var(--accent)}
+.messages:has(article) .welcome{display:none}.welcome h1{letter-spacing:-.04em}
+#workspaceDialog{width:min(490px,92vw);max-height:80vh;border:1px solid var(--line);border-radius:16px;background:var(--side);color:var(--text);padding:22px;box-shadow:var(--shadow)}
+#workspaceDialog::backdrop{background:#070910a8}#workspaceDialog header,.theme-choices,#workspaceContent form{display:flex;align-items:center;gap:8px}#workspaceDialog header{justify-content:space-between;margin-bottom:16px}#workspaceTitle{font-size:20px;margin:0}
+#workspaceContent{display:grid;gap:12px}#workspaceDialog button,#workspaceDialog textarea,#workspaceDialog input:not([type=checkbox]){background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px}#workspaceDialog button{cursor:pointer}#workspaceDialog textarea{resize:vertical;min-height:180px;font:inherit}#workspaceContent form input{flex:1;min-width:0}#workspaceContent label{display:flex;align-items:center;gap:12px}#workspaceFeedback:empty{display:none}.command-list,.task-list{display:grid;gap:4px;max-height:45vh;overflow:auto}.command-list button{text-align:left}.task-list label{padding:7px}.task-list label:has(:checked) span{text-decoration:line-through;color:var(--muted)}
+#voicePeers input{width:62px;vertical-align:middle;accent-color:var(--accent)}
+:root.amoled:not([data-theme=light]){--bg:#000;--side:#080808;--panel:#131313;--rail:#050505}.amoled:not([data-theme=light]) :is(.chat,.rail,.sidebar,.members,.chat-head,.workspace,.profile){background:var(--bg)}
+@media(min-width:1000px){body.orbit-focus .app{grid-template-columns:64px 235px minmax(0,1fr)}body.orbit-focus .members{display:none}}
+body.orbit-focus .footnote,body.orbit-focus .welcome{display:none}
+@media(prefers-reduced-motion:no-preference){#workspaceDialog[open]{animation:workspace-enter .14s ease-out}@keyframes workspace-enter{from{opacity:.5;transform:translateY(4px)}}}

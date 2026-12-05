@@ -1,6 +1,6 @@
 {
   "name": "orbit-chat",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "description": "Orbit - community chat for Windows",
   "main": "desktop/main.cjs",
   "author": "Orbit",
@@ -22,6 +22,7 @@
     "asar": false,
     "files": [
       "desktop/**/*",
+      "backend/**/*",
       "public/**/*",
       "server.mjs",
       "package.json"

@@ -1,10 +1,11 @@
+import {workspaceMigration,workspaceRoutes} from './backend/workspace.mjs';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
-import { randomBytes, randomUUID, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, createHmac, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -148,13 +149,13 @@ const migrations = [
       );
       CREATE INDEX notifications_user_unread ON user_notifications(user_id,read_at,created_at DESC);`);
     }
-  }
+  },workspaceMigration
 ];
 for (const migration of migrations) {
   if (db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)) continue;
   db.exec('BEGIN IMMEDIATE');
   try {
-    migration.apply();
+    migration.apply(db);
     db.prepare('INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)').run(migration.version,now());
     db.exec('COMMIT');
   } catch (error) {
@@ -304,12 +305,26 @@ const clearCookie = `orbit_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=
 function passwordDigest(password, salt) {
   return scryptSync(password, salt, 64, { N:32768, r:8, p:1, maxmem:64*1024*1024 });
 }
+const handleWorkspace=workspaceRoutes({db,currentUser,json,body,randomUUID});
 async function api(req, res, url) {
   const path = url.pathname;
   if (!['GET','HEAD'].includes(req.method)) {
     const origin = req.headers.origin;
     if (!originAllowed(req, origin)) return json(res,403,{error:origin ? 'Request origin not allowed.' : 'Origin required.'});
   }
+  if(path==='/api/ice'&&req.method==='GET'){
+    const user=currentUser(req);
+    if(!user)return json(res,401,{error:'Connexion requise.'});
+    const iceServers=[];
+    if(process.env.ORBIT_STUN_URL)iceServers.push({urls:process.env.ORBIT_STUN_URL});
+    if(process.env.ORBIT_TURN_URL&&process.env.ORBIT_TURN_SECRET){
+      const username=Math.floor(now()/1000+3600)+':'+user.id;
+      const credential=createHmac('sha1',process.env.ORBIT_TURN_SECRET).update(username).digest('base64');
+      iceServers.push({urls:process.env.ORBIT_TURN_URL,username,credential});
+    }
+    return json(res,200,{iceServers});
+  }
+  if(await handleWorkspace(req,res,path))return;
   if (path === '/api/register' && req.method === 'POST') {
     if (limited(req,'register',8,60*60*1000)) return json(res,429,{error:'Too many sign-up attempts. Try again later.'});
     const data = await body(req), username = String(data.username || '').trim(), password = String(data.password || '');
@@ -575,7 +590,7 @@ const server = createServer(async (req,res) => {
     if (url.pathname.startsWith('/api/')) return await api(req,res,url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res,405,{error:'Method not allowed.'});
     const path = url.pathname === '/' ? '/index.html' : url.pathname;
-    if (!['/index.html','/styles.css','/app.js','/voice.js'].includes(path)) return json(res,404,{error:'Not found.'});
+    if (!['/index.html','/styles.css','/app.js','/voice.js','/workspace.js','/workspace.css'].includes(path)) return json(res,404,{error:'Not found.'});
     const file = await readFile(resolve(publicDir,path.slice(1)));
     res.writeHead(200,{'Content-Type':mime[extname(path)],'Cache-Control':'no-cache'});
     res.end(req.method === 'HEAD' ? undefined : file);
@@ -609,9 +624,12 @@ function leaveVoice(ws) {
   for(const peer of voicePeers(ws))peer.send(JSON.stringify({type:'voice-left',id:ws.voiceId}));
   ws.voiceRoom=null;
 }
+function canJoinVoice(user,room){
+  return room.startsWith('dm:')?canAccessConversation(user,room.slice(3)):canAccessChannel(user,room);
+}
 function enforceVoiceAccess(){
   for(const ws of sockets){
-    if(ws.voiceRoom&&!canAccessChannel(ws.user.id,ws.voiceRoom)){
+    if(ws.voiceRoom&&!canJoinVoice(ws.user.id,ws.voiceRoom)){
       leaveVoice(ws);
       if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'voice-denied',error:'Accès au vocal retiré.'}));
     }
@@ -621,7 +639,7 @@ function voiceEvent(ws,data) {
   if(data.type==='voice-leave'){leaveVoice(ws);return}
   if(data.type==='voice-join'){
     leaveVoice(ws);
-    if(typeof data.channelId!=='string'||!canAccessChannel(ws.user.id,data.channelId)){
+    if(typeof data.channelId!=='string'||!canJoinVoice(ws.user.id,data.channelId)){
       ws.send(JSON.stringify({type:'voice-denied',error:'Salon inaccessible.'}));return;
     }
     ws.voiceRoom=data.channelId;
@@ -634,7 +652,7 @@ function voiceEvent(ws,data) {
   }
   if(data.type!=='voice-signal'||!ws.voiceRoom)return;
   const peer=voicePeers(ws).find(item=>item.voiceId===data.to);
-  if(!peer||!canAccessChannel(ws.user.id,ws.voiceRoom)||!canAccessChannel(peer.user.id,ws.voiceRoom))return;
+  if(!peer||!canJoinVoice(ws.user.id,ws.voiceRoom)||!canJoinVoice(peer.user.id,ws.voiceRoom))return;
   const signal=data.signal;
   if(!signal||typeof signal!=='object')return;
   if(!(['offer','answer'].includes(signal.type)&&typeof signal.sdp==='string') && typeof signal.candidate!=='string')return;

@@ -1,7 +1,7 @@
 const OrbitVoice=(()=>{
   const el=id=>document.getElementById(id);
   let socket,channelId,stream,joining=false,generation=0;
-  const peers=new Map();
+  const peers=new Map();let iceServers=[];
   function send(data){const ws=socket();if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
   function status(text){el('voiceStatus').textContent=text}
   function buttons(){
@@ -23,7 +23,9 @@ const OrbitVoice=(()=>{
     if(!navigator.mediaDevices?.getUserMedia){status('Le micro nécessite l’application locale ou un accès HTTPS.');return}
     const current=++generation;joining=true;buttons();status('Autorisation du microphone…');
     try{
-      const mic=await navigator.mediaDevices.getUserMedia({audio:true});
+      const settings=await fetch('/api/ice');if(!settings.ok)throw Error();
+      const config=await settings.json();if(generation!==current)return;iceServers=config.iceServers;
+      const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
       if(generation!==current){mic.getTracks().forEach(track=>track.stop());return}
       stream=mic;stream.getAudioTracks()[0].onended=()=>{reset();status('Microphone déconnecté.')};
       if(!send({type:'voice-join',channelId}))throw Error();
@@ -32,8 +34,9 @@ const OrbitVoice=(()=>{
   }
   function participant(member){
     if(peers.has(member.id))return peers.get(member.id);
-    const pc=new RTCPeerConnection(),audio=document.createElement('audio'),label=document.createElement('span');
+    const pc=new RTCPeerConnection({iceServers}),audio=document.createElement('audio'),label=document.createElement('span');
     label.textContent=member.name;el('voicePeers').append(label);audio.autoplay=true;label.append(audio);
+    const volume=document.createElement('input');volume.type='range';volume.min=0;volume.max=100;volume.value=100;volume.setAttribute('aria-label','Volume de '+member.name);volume.oninput=()=>{audio.volume=Number(volume.value)/100};label.append(volume);
     const peer={pc,audio,label,pending:[],chain:Promise.resolve()};peers.set(member.id,peer);
     for(const track of stream.getTracks())pc.addTrack(track,stream);
     pc.onicecandidate=event=>{if(event.candidate)send({type:'voice-signal',to:member.id,signal:event.candidate.toJSON()})};

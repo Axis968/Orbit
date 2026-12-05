@@ -1,0 +1,51 @@
+(()=>{
+  const by=id=>document.getElementById(id),dialog=by('workspaceDialog'),content=by('workspaceContent');
+  const feedback=message=>{by('workspaceFeedback').textContent=message};
+  function element(tag,text){const item=document.createElement(tag);if(text)item.textContent=text;return item}
+  function button(label,action){const item=element('button',label);item.type='button';item.onclick=async()=>{try{await action()}catch(error){feedback(error.message)}};return item}
+  function open(title){content.replaceChildren();feedback('');by('workspaceTitle').textContent=title;if(!dialog.open)dialog.showModal()}
+  by('closeWorkspace').onclick=()=>dialog.close();
+  function commands(){
+    open('Aller à…');
+    const input=element('input'),list=element('div');input.type='search';input.placeholder='Salon, communauté ou conversation';input.setAttribute('aria-label',input.placeholder);
+    list.className='command-list';content.append(input,list);
+    const entries=[];
+    for(const space of servers)for(const room of space.channels)entries.push(['# '+room.name+' · '+space.name,()=>{selectServer(space);selectChannel(room)}]);
+    for(const dm of conversations)entries.push(['@ '+dm.label,()=>selectConversation(dm)]);
+    entries.push(['Mon carnet',()=>by('openNotes').click()],['Tâches de la communauté',()=>by('openTasks').click()],['Apparence',()=>by('openAppearance').click()]);
+    function draw(){list.replaceChildren();for(const [name,act] of entries.filter(([name])=>name.toLocaleLowerCase().includes(input.value.toLocaleLowerCase())).slice(0,40))list.append(button(name,()=>{dialog.close();act()}));feedback(list.childElementCount?'':'Aucun résultat.')}
+    input.oninput=draw;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();list.firstElementChild?.click()}};
+    content.onkeydown=e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...list.children],index=buttons.indexOf(document.activeElement);buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus()};
+    draw();input.focus();
+  }
+  dialog.addEventListener('close',()=>{content.onkeydown=null});
+  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&activeUser&&!document.querySelector('dialog[open]')){e.preventDefault();commands()}});
+  by('openCommands').onclick=commands;
+  by('openNotes').onclick=async()=>{
+    open('Mon carnet');const area=element('textarea');area.maxLength=2500;area.setAttribute('aria-label','Note personnelle');area.disabled=true;content.append(area);feedback('Chargement…');
+    try{let note=await request('/api/notebook');if(!area.isConnected)return;area.value=note.body;area.disabled=false;feedback('');area.focus();
+      const save=button('Enregistrer',async()=>{save.disabled=true;try{note=await request('/api/notebook',{body:area.value,revision:note.revision},'PUT');feedback('Note enregistrée.')}finally{save.disabled=false}});content.append(save);
+    }catch(error){feedback(error.message)}
+  };
+  by('openTasks').onclick=async()=>{
+    if(!server)return;const base='/api/servers/'+server.id+'/tasks';
+    open('Tâches · '+server.name);const form=element('form'),input=element('input'),add=element('button','Ajouter'),list=element('div');input.placeholder='Nouvelle tâche';input.setAttribute('aria-label',input.placeholder);input.required=true;input.maxLength=160;
+    form.append(input,add);content.append(form,list);list.className='task-list';
+    function row(task){const label=element('label'),check=element('input');check.type='checkbox';check.checked=!!task.done;check.onchange=async()=>{check.disabled=true;try{await request(base+'/'+task.id,{done:check.checked},'PUT')}catch(e){check.checked=!check.checked;feedback(e.message)}finally{check.disabled=false}};label.append(check,element('span',task.title));return label}
+    add.disabled=true;
+    try{const data=await request(base);if(!list.isConnected)return;list.replaceChildren(...data.tasks.map(row));add.disabled=false}catch(e){feedback(e.message)}
+    form.onsubmit=async e=>{e.preventDefault();if(add.disabled)return;add.disabled=true;try{list.prepend(row(await request(base,{title:input.value})));input.value='';input.focus()}catch(error){feedback(error.message)}finally{add.disabled=false}};
+  };
+  const cookie=name=>document.cookie.split('; ').find(x=>x.startsWith(name+'='))?.slice(name.length+1);
+  function preference(key,value){document.cookie=key+'='+value+'; Path=/; Max-Age=31536000; SameSite=Strict'}
+  function accent(color){if(/^#[0-9a-f]{6}$/i.test(color))document.documentElement.style.setProperty('--accent',color)}
+  accent(cookie('orbit_accent'));document.documentElement.classList.toggle('amoled',cookie('orbit_black')==='1');
+  by('openAppearance').onclick=()=>{
+    open('Apparence');const choices=element('div');choices.className='theme-choices';
+    for(const [label,key] of [['Sombre','dark'],['Clair','light'],['AMOLED','black']])choices.append(button(label,()=>{
+      document.documentElement.dataset.theme=key==='light'?'light':'dark';document.documentElement.classList.toggle('amoled',key==='black');preference('orbit_black',key==='black'?'1':'0');preference('orbit_theme',key==='light'?'light':'dark');updateThemeButton();feedback('Thème appliqué.');
+    }));
+    const color=element('input'),label=element('label','Couleur d’accent');color.type='color';color.value=cookie('orbit_accent')||'#9282ff';color.oninput=()=>{accent(color.value);preference('orbit_accent',color.value)};label.append(color);
+    content.append(choices,label,button('Basculer le mode concentration',()=>{document.body.classList.toggle('orbit-focus');dialog.close()}));
+  };
+})();

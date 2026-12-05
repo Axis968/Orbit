@@ -75,6 +75,7 @@ try {
     await wait("Array.from(document.querySelectorAll('#channelList button')).some(b=>b.textContent.includes('controle'))");
     await evaluate("Array.from(document.querySelectorAll('#channelList button')).find(b=>b.textContent.includes('controle')).click()");
     await wait(countMessage('Installation vérifiée')+'===1');
+    await click('openNotes');await wait("document.querySelector('#workspaceContent textarea')?.value==='Note Windows'");await click('closeWorkspace');
     console.log('PASS Restart restored account, channel history and theme');
     await click('logout');
     await wait("!document.getElementById('auth').classList.contains('hidden')");
@@ -96,6 +97,13 @@ try {
     await wait(el('toast')+".textContent==='Rappel enregistré.'");
     console.log('PASS Account creation, community, channel, message, search and reminder');
 
+    await click('openCommands');await wait("document.querySelector('.command-list').children.length>0");await click('closeWorkspace');
+    await click('openNotes');await wait("document.querySelector('#workspaceContent textarea')?.disabled===false");
+    await evaluate("document.querySelector('#workspaceContent textarea').value='Note Windows'");
+    await evaluate("document.querySelector('#workspaceContent button').click()");await wait(el('workspaceFeedback')+".textContent==='Note enregistrée.'");await click('closeWorkspace');
+    await click('openTasks');await wait("document.querySelector('#workspaceContent form button')?.disabled===false");
+    await evaluate("document.querySelector('#workspaceContent form input').value='Test Windows';document.querySelector('#workspaceContent form').requestSubmit()");
+    await wait("document.querySelector('.task-list label')?.textContent==='Test Windows'");await click('closeWorkspace');
     await post('/api/register',{username:'OrbitPeer',password:'Peer-Test-Password-593'});
     await click('createInvite');await wait(el('actionDialog')+'.open');
     const code=await evaluate(el('dialogInput')+'.value');await click('dialogAccept');

@@ -94,7 +94,7 @@ function renderConversations(){
   for(const item of conversations){const button=document.createElement('button');button.className='channel direct-channel'+(item.id===activeConversation?.id?' active':'');button.title=item.label;const glyph=document.createElement('span');glyph.textContent=item.kind==='group'?'◉':'@';const label=document.createTextNode(` ${item.label}`);button.append(glyph,label);button.addEventListener('click',()=>selectConversation(item));list.append(button)}
 }
 function selectConversation(item){
-  OrbitVoice.select(null);
+  OrbitVoice.select('dm:'+item.id);
   activeConversation=item;channel=null;renderConversations();renderChannels();$('channelGlyph').textContent=item.kind==='group'?'◉':'@';$('channelName').textContent=item.label;$('channelTopic').textContent=item.kind==='group'?'Conversation de groupe':'Message privé';$('messageText').placeholder=`Écrire à ${item.label}`;document.querySelector('.sidebar').classList.remove('open');
   $('messages').querySelectorAll('.message').forEach(node=>node.remove());seenIds.clear();$('messageText').value='';applyMessageSearch();$('status').textContent='Chargement des messages…';
   syncSubscription();

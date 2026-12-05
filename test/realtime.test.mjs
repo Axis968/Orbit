@@ -66,7 +66,7 @@ test('versioned migration preserves messages from the legacy SQLite schema',asyn
   const columns=new Set(migrated.prepare('PRAGMA table_info(messages)').all().map(row=>row.name));
   assert.ok(columns.has('channel_id'));assert.ok(columns.has('conversation_id'));
   assert.equal(migrated.prepare('SELECT body,channel_id FROM messages WHERE id=?').get('legacy-message').body,'Message conservé');
-  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3]);
+  assert.deepEqual(migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row=>row.version),[1,2,3,4]);
   migrated.close();
 });
 
@@ -148,4 +148,23 @@ test('community membership, channel permissions, realtime messages, and persiste
   const restarted=await startServer(dataDir);running=restarted;
   const login=await api(restarted.url,'/api/login',{method:'POST',body:{username:'OwnerTest',password:'OrbitPassword2026!'}});assert.equal(login.response.status,200);
   const persisted=await api(restarted.url,`/api/messages?channelId=${channel.id}`,{cookie:login.cookie});assert.equal(persisted.response.status,200);assert.equal(persisted.data.messages.at(-1).body,'Message temps réel');
+});
+
+test('private notebook revisions, community tasks and resource isolation',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'orbit-workspace-'));
+  const running=await startServer(dir);
+  t.after(async()=>{await stopServer(running.child);await rm(dir,{recursive:true,force:true})});
+  const call=(path,cookie,method='GET',body)=>api(running.url,path,{cookie,method,body});
+  const account=async username=>(await call('/api/register',undefined,'POST',{username,password:'OrbitPassword2026!'})).cookie;
+  const owner=await account('NotebookOwner'),peer=await account('NotebookPeer');
+  assert.equal((await call('/api/notebook',owner,'PUT',{body:'privé',revision:0})).data.revision,1);
+  assert.equal((await call('/api/notebook',owner,'PUT',{body:'ancien',revision:0})).response.status,409);
+  assert.equal((await call('/api/notebook',peer)).data.body,'');
+  const space=await call('/api/servers',owner,'POST',{name:'Travail'});
+  const tasks='/api/servers/'+space.data.server.id+'/tasks';
+  assert.equal((await call(tasks,peer)).response.status,403);
+  const created=await call(tasks,owner,'POST',{title:'Vérifier'});
+  assert.equal(created.response.status,201);
+  assert.equal((await call(tasks+'/'+created.data.id,owner,'PUT',{done:true})).response.status,200);
+  assert.equal((await call(tasks,owner)).data.tasks[0].done,1);
 });

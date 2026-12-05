@@ -52,4 +52,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          gh release create "v$version" "release/Orbit-Setup-$version-x64.exe" --target "${{ github.sha }}" --title "Orbit $version" --notes "Vocal WebRTC dans les salons avec contrôle du micro et participants en direct. Installateur x64 non signé."
+          gh release create "v$version" "release/Orbit-Setup-$version-x64.exe" --target "${{ github.sha }}" --title "Orbit $version" --prerelease --notes-file CHANGELOG.md

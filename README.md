@@ -62,3 +62,13 @@ Lance les tests d’intégration avec `npm test`. Ils démarrent un serveur temp
 Clique sur **Rejoindre** dans le salon, puis autorise le microphone. Jusqu’à huit connexions peuvent échanger de l’audio directement via WebRTC. Couper le micro conserve la réception audio. Changer de salon ou perdre la connexion au serveur libère le micro. Pour reprendre, rejoins le vocal à nouveau.
 
 La capture micro nécessite une origine sécurisée (application locale, localhost ou HTTPS). Sur un autre appareil ouvert en HTTP local, seule la messagerie est disponible. La connexion audio utilise les candidats ICE locaux et dépend d’un trajet réseau direct entre participants. Aucun relais TURN n’est fourni. Le test Windows utilise deux sessions Electron isolées et des microphones virtuels pour vérifier la réception audio dans les deux sens.
+
+## Orbit 2.0.0 en préversion
+
+Ctrl+K ouvre la palette des salons, conversations et outils. Le carnet personnel synchronise le texte entre les sessions du compte. Deux éditions concurrentes provoquent une erreur explicite pour préserver le texte. Les membres d’une communauté peuvent créer et cocher ses tâches. Le panneau Apparence propose un mode AMOLED, une couleur d’accent et un mode concentration.
+
+Le vocal est également accessible depuis une conversation privée ou un groupe. Chaque piste distante dispose de son propre volume. Pour traverser des réseaux distincts, configurez le serveur avec `ORBIT_STUN_URL` (par exemple `stun:relay.example.org:3478`), `ORBIT_TURN_URL` et `ORBIT_TURN_SECRET`. Le serveur TURN doit accepter les identifiants temporaires TURN REST avec ce même secret. Le backend émet des identifiants valables une heure. Le relais et son hébergement sont à fournir séparément.
+
+### API complémentaire
+
+Les routes exigent le cookie de session, et les écritures exigent une origine autorisée. GET /api/notebook retourne body et revision. PUT sur la même route accepte ces deux champs et retourne 409 en cas de conflit. GET et POST /api/servers/{id}/tasks listent et créent les tâches. PUT /api/servers/{id}/tasks/{task} accepte un booléen done. GET /api/ice retourne les serveurs ICE configurés pour le client connecté.
