@@ -38,13 +38,29 @@ jobs:
         with:
           node-version: 24
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2t64
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2t64 xvfb xdotool
       - run: rustup update stable
       - run: npm ci && npm run build
         working-directory: apps/web
         shell: bash
       - run: npx --yes --package=@tauri-apps/cli@2.13.0 tauri build --bundles ${{ matrix.bundle }}
         working-directory: apps/desktop
+      - name: Launch the packaged Linux application
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          package=(apps/desktop/target/release/bundle/appimage/*.AppImage)
+          test "${#package[@]}" -eq 1
+          appimage="$(realpath "${package[0]}")"
+          cd "$(mktemp -d)"
+          "$appimage" --appimage-extract > /dev/null
+          xvfb-run -a bash -euc '
+            ./squashfs-root/AppRun &
+            app=$!
+            trap "kill $app 2>/dev/null || true" EXIT
+            timeout 30 xdotool search --sync --onlyvisible --name "^Orbit$"
+            kill -0 "$app"
+          '
       - uses: actions/upload-artifact@v4
         with:
           name: orbit-preview-${{ matrix.bundle }}

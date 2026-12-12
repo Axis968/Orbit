@@ -67,8 +67,12 @@ try {
   const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');
   const port=probe.address().port;await new Promise(r=>probe.close(r));
   const env={DATABASE_URL:'postgres://orbit_test:'+password+'@127.0.0.1:'+port+'/postgres',ORBIT_BIND:process.env.ORBIT_NATIVE_EXE?'127.0.0.1:7404':'127.0.0.1:0'};
-  const starter=spawn(pg('pg_ctl'),['-D',data,'-l',join(tmp,'pg.log'),'-o','-h 127.0.0.1 -p '+port,'-w','start'],{windowsHide:true,stdio:'ignore'});
-  assert.equal((await once(starter,'exit'))[0],0,'temporary PostgreSQL failed to start');
+  // All clients use loopback TCP. A hosted Linux runner cannot create sockets in the system PostgreSQL directory.
+  const options='-h 127.0.0.1 -p '+port+' -c unix_socket_directories=';
+  const pgLog=join(tmp,'pg.log');
+  const starter=spawn(pg('pg_ctl'),['-D',data,'-l',pgLog,'-o',options,'-w','start'],{windowsHide:true,stdio:'ignore'});
+  const [startCode]=await once(starter,'exit');
+  if(startCode!==0)throw new Error('Temporary PostgreSQL startup failed: '+await readFile(pgLog,'utf8').catch(()=>String(startCode)));
   try {
     const source=join(tmp,'legacy');await mkdir(source);
     const old=await start(process.execPath,['server.mjs'],{APP_DATA_DIR:source,HOST:'127.0.0.1',PORT:'0'},/Orbit is running at (http:\/\/127\.0\.0\.1:\d+)/);
