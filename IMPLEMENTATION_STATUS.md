@@ -1,0 +1,38 @@
+# Orbit 4.0.0-dev.1
+
+Branche de développement issue de `e9ad5ed`. Ce document suit la préversion Rust. Les fonctions de l’édition Electron restent dans leur arborescence d’origine. La [procédure de démarrage, d’import et de test](docs/rust-preview.md) permet de reproduire les vérifications.
+
+| Lot | Fonctions disponibles et preuve | Travail restant |
+|---|---|---|
+| M0 · Existant | Inventaire du serveur Node, de l’interface web, du lanceur Electron, des migrations SQLite 1–16, des modules communauté, permissions, contacts, vocal et des scripts de sauvegarde et de packaging. Suite historique de 19 tests. Le test de sauvegarde, bloqué au premier passage par le refus de créer un lien physique dans le bac à sable, a réussi séparément sur NTFS. | Profilage représentatif d’une instance de production. |
+| M1 · Runtime | Workspace Cargo, client Tauri 2 isolé, React TypeScript strict, Vite, Tailwind, Zustand et TanStack Query. Build Windows MSVC et installateur NSIS. | Validation sur Linux et macOS. |
+| M2 · Données et comptes | PostgreSQL, migrations transactionnelles sous verrou, comptes Argon2id, suppression de session, lecture après redémarrage. Import SQLite en lecture seule contrôlé sur 34 tables dont une pièce jointe binaire. Voir `crates/orbit-migration`, `crates/orbit-server/src/auth.rs`, `migrations` et `scripts/verify-rust.mjs`. | Conversion du staging en données opérationnelles avec correspondances des comptes, anciens mots de passe, salons, permissions et médias. Répétition sur une copie de données réelles. |
+| M3 · Conversations | Salons privés multi-utilisateurs, propriétaire, invitations à usage unique et expiration, contrôle d’adhésion. Envoi avec accusé et clé de déduplication, ordre en base, pages d’historique, signal WebSocket, resynchronisation après coupure. Recherche plein texte dans les salons autorisés, favoris personnels et brouillons locaux. Tests API et navigateur. | Contacts et vrais MP, accusés de lecture, modification, suppression, réponses, fils, réactions, emojis personnalisés, GIF, stickers, mentions, épingles, Markdown, code, spoilers, envois programmés, saisie, cache hors ligne et brouillons multiappareils. Stockage objet S3, pièces jointes, prévisualisations et messages audio. |
+| M3 · Communautés | Propriétaire et membres de salons privés. Le test refuse les lectures, écritures ou invitations non autorisées. | Serveurs publics/privés, catégories, types de salons, rôles, couleurs, hiérarchie et dérogations, invitations configurables, journal, modèles, découverte, icônes et bannières, profils par communauté, accueil et règles, sondages, événements et analyses. |
+| M4 · Client | Connexion et inscription, navigation par salon, navigation clavier dans la recherche avec Ctrl+K et Échap, formulaire et erreurs accessibles, disposition mobile testée à 390 px, préférence système de réduction des animations. Icône originale. | Navigation de serveurs, redimensionnement, panneau de membres, menus contextuels, réorganisation, densité, thèmes, accents, audit lecteur d’écran et contrastes. |
+| M5 · Appels | Signalisation WebSocket authentifiée, audio, vidéo, micro muet, départ et nettoyage. Test avec deux sessions Chromium, mesure de l’amplitude audio distante, décodage vidéo et départ observé. Contrôles dans `apps/web/src/CallPanel.tsx` et `call.ts`, serveur dans `voice.rs`. URL ICE validées et identifiants TURN temporaires. | Capture écran/fenêtre mise en œuvre via getDisplayMedia, sélection interactive encore à vérifier. Reconnexion de signalisation présente, bascule réseau réelle à vérifier. Relais TURN externe, essais à trois participants et plus, périphériques physiques, sélection des entrées/sorties, push-to-talk, mesure de voix et qualité réseau, PIP, qualité de partage, overlay, SFU. |
+| M6 · Fonctions Orbit | Messages favoris privés du Vault et recherche plein texte par raccourci. Le test enregistre un favori, vérifie l’isolation, redémarre le serveur puis retire le favori. | Vault fichiers et notes, Workspaces, Focus, Spaces, Connect avec consentement, Profiles, commandes universelles et Insights. |
+| M7 · Sécurité et administration | Authentification et limitation du coût de hachage, jetons opaques expirables, révocation, accès SQL paramétrés, données de session en mémoire côté client, capacités natives Tauri restreintes, CSP du client installé. Sonde de santé avec accès PostgreSQL. | Courriel vérifié, réinitialisation, passkeys, TOTP, codes de secours, gestion des appareils, rotation, keystore, analyse de dépendances, sécurité des uploads, limitation fine du trafic. Blocages, signalements, sanctions, historique, file de modération, appels, règles anti-spam et tableau de bord. Bots, webhooks, commandes slash, jetons restreints, portail, OpenAPI et SDK. |
+| M8 · Tests et mesures | Tests Rust, Clippy strict, formatage, lint, test Vitest, vérification TypeScript, build Vite, intégration PostgreSQL, multi-client Chromium, compilation et lancement en WebView2 Windows. Comparaison HTTP ci-dessous. | Matrice complète de matériel et réseaux, accessibilité assistée, latence longue durée, CPU, RSS, FPS, démarrage à froid et fuites mémoire. |
+| M9 · Livraison | Installateur NSIS isolé d’Orbit 3, exécutable serveur et outil de migration. Test du client installé sur Windows avec WebView2, authentification et lecture de messages. Compose et workflow Linux fournis. | Exploitation et test des conteneurs, signature, mises à jour sécurisées, notifications natives, tray, liens profonds, démarrage automatique, mémorisation des fenêtres, raccourcis globaux, multifenêtre, dialogues fichiers et diagnostics avec consentement. Installateurs Linux/macOS et publication stable. |
+
+## Mesures
+
+Le test navigateur crée un salon de 100 000 messages PostgreSQL, ouvre les derniers messages, remonte d’une page puis revient au direct. Il vérifie le contenu aux trois étapes et compte moins de 40 éléments de message dans le DOM de la fenêtre d’essai. Le client conserve une page de 100 messages en direct et, pendant la consultation de l’historique, une page supplémentaire de 100. Le défilement utilise des hauteurs mesurées dans `apps/web/src/MessageTimeline.tsx`. La fréquence d’images reste à mesurer.
+
+Essai local sous Windows x64, Ryzen 7 2700X, Node 26.13.1, Rust 1.100.1, serveur Rust en mode release et PostgreSQL 19.0 de test. Chaque génération sert son API native sur la boucle locale. Le client effectue dix appels de chauffe puis cent lectures successives de son identité authentifiée et décode chaque réponse JSON. Un processus de test Windows a pu s’exécuter en parallèle. Il s’agit d’un seul passage.
+
+| Serveur | Stockage | Médiane | 95e centile |
+|---|---|---:|---:|
+| Orbit 3 de la branche d’origine | SQLite | 1,41 ms | 2,04 ms |
+| Orbit Rust Preview | PostgreSQL | 1,52 ms | 2,03 ms |
+
+Le test ne montre pas de gain de latence médiane sur cette opération. Le script historique de permissions mesure aussi, pour 100 vérifications avec 0, 8 et 32 rôles, respectivement 11,73 / 51,01 / 166,58 ms sur l’algorithme 3.0 et 8,74 / 9,29 / 9,61 ms sur celui de la branche 3.1. Ces mesures concernent les deux algorithmes JavaScript.
+
+## Prochaines étapes de livraison
+
+1. Mapper les identités et permissions d’une sauvegarde 3 restaurée vers le schéma natif. Vérifier les accès autorisés et refusés avant toute bascule.
+2. Porter communautés, rôles, MP et pièces jointes privées. Ajouter une vérification d’autorisation à chaque opération et un parcours à deux comptes.
+3. Vérifier le partage interactif, les coupures réseau et le relais TURN sur deux réseaux physiques. Étendre l’essai au vocal de groupe.
+4. Valider le déploiement Docker et le paquet Linux, puis les mesures de ressources et les critères de publication.
+

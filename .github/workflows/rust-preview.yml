@@ -1,0 +1,53 @@
+name: Rust preview
+on:
+  push:
+    branches: [development/orbit-4-rust]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      - run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --locked && cargo build --release --locked
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: npm ci && npm run lint && npm test && npm run build && npx playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: PG_BIN="$(pg_config --bindir)" ORBIT_BROWSER_TEST=1 node scripts/verify-rust.mjs
+      - run: ORBIT_DB_PASSWORD="$(openssl rand -hex 32)" docker compose -f infrastructure/compose.yaml up --build --wait --wait-timeout 90
+      - run: curl --fail http://127.0.0.1:7404/api/health
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            bundle: nsis
+          - os: ubuntu-24.04
+            bundle: appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2t64
+      - run: rustup update stable
+      - run: npm ci && npm run build
+        working-directory: apps/web
+        shell: bash
+      - run: npx --yes --package=@tauri-apps/cli@2.13.0 tauri build --bundles ${{ matrix.bundle }}
+        working-directory: apps/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbit-preview-${{ matrix.bundle }}
+          path: apps/desktop/target/release/bundle/${{ matrix.bundle }}/*
+          if-no-files-found: error
+
