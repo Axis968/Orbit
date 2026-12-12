@@ -1,0 +1,11 @@
+[package]
+name = "orbit-migration"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+sqlx.workspace = true
+rusqlite = { version = "0.44", features = ["bundled"] }
