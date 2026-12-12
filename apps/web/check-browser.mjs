@@ -53,6 +53,24 @@ export async function verifyBrowser(base,archiveInvite) {
   await expect.poll(samples,{timeout:10000}).toBeGreaterThan(.001);
   await a.getByRole('button',{name:'Couper le micro'}).click();
   await expect.poll(samples,{timeout:10000}).toBeLessThan(.001);
+  const c=await register('ui_camille');
+  await a.getByRole('button',{name:'Inviter',exact:true}).click();
+  await expect(a.getByLabel(/Invitation à usage unique/)).not.toHaveValue(code);
+  await c.getByRole('button',{name:'Rejoindre',exact:true}).click();
+  await c.getByLabel(/Code d.invitation/).fill(await a.getByLabel(/Invitation à usage unique/).inputValue());
+  await c.getByRole('button',{name:'Valider'}).click();
+  await c.getByRole('button',{name:'Rejoindre le vocal'}).click();
+  for(const participant of [a,b,c]){
+   await expect(participant.locator('figcaption').filter({hasText:' · Connecté'})).toHaveCount(2,{timeout:20000});
+  }
+  const incoming=c.getByLabel('Appel avec ui_alice');
+  await expect.poll(()=>incoming.evaluate(v=>v.getVideoPlaybackQuality().totalVideoFrames),{timeout:10000}).toBeGreaterThan(2);
+  await b.getByRole('button',{name:'Activer la caméra'}).click();
+  const secondIncoming=c.getByLabel('Appel avec ui_bruno');
+  await expect.poll(()=>secondIncoming.evaluate(v=>v.getVideoPlaybackQuality().totalVideoFrames),{timeout:10000}).toBeGreaterThan(2);
+  await c.getByRole('button',{name:'Raccrocher'}).click();
+  await expect(b.locator('figcaption')).toHaveText('ui_alice · Connecté');
+  console.log('PASS three authenticated WebRTC peers, simultaneous video decoding and group departure.');
   await a.getByRole('button',{name:'Raccrocher'}).click();
   await expect(b.locator('figcaption')).toHaveCount(0);
   if(archiveInvite){
