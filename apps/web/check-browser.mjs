@@ -27,6 +27,14 @@ export async function verifyBrowser(base) {
   await a.getByRole('button',{name:'Envoyer'}).click();await contexts[1].setOffline(false);
   await expect(b.locator('article p').last()).toHaveText('Pendant la coupure',{timeout:30000});
   expect(await b.locator('article').count()).toBe(2);
+  await b.getByRole('button',{name:'Enregistrer dans les favoris'}).first().click();
+  await expect(b.locator('article button').first()).toHaveText('✓');
+  await b.getByRole('button',{name:'Favoris',exact:true}).click();
+  await expect(b.getByRole('dialog').locator('li p')).toHaveText('Orbit fonctionne');
+  await b.getByRole('button',{name:'Retirer des favoris'}).click();await expect(b.getByText('Aucun favori enregistré.')).toBeVisible();
+  await b.keyboard.press('Escape');await b.keyboard.press('Control+k');
+  await b.getByLabel('Texte à rechercher').fill('coupure');await b.getByRole('button',{name:'Lancer la recherche'}).click();
+  await expect(b.getByRole('dialog').locator('li p')).toHaveText('Pendant la coupure');await b.keyboard.press('Escape');
   await a.getByRole('button',{name:'Rejoindre le vocal'}).click();
   await expect(a.getByText('Salon vocal rejoint')).toBeVisible();
   await b.getByRole('button',{name:'Rejoindre le vocal'}).click();

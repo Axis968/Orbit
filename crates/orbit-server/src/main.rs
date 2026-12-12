@@ -1,4 +1,5 @@
 mod auth;
+mod library;
 mod rooms;
 mod voice;
 
@@ -80,15 +81,20 @@ async fn main() -> Result<()> {
         sqlx::query_scalar("SELECT version FROM orbit4_migrations ORDER BY version")
             .fetch_all(&mut *tx)
             .await?;
-    if versions.is_empty() {
-        sqlx::raw_sql(include_str!("../../../migrations/0001-messaging.sql"))
+    let scripts = [
+        include_str!("../../../migrations/0001-messaging.sql"),
+        include_str!("../../../migrations/0002-library.sql"),
+    ];
+    anyhow::ensure!(
+        versions.len() <= scripts.len() && versions.iter().copied().eq(1..=versions.len() as i32),
+        "unsupported Orbit database version"
+    );
+    for (index, script) in scripts.iter().enumerate().skip(versions.len()) {
+        sqlx::raw_sql(script).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO orbit4_migrations VALUES($1)")
+            .bind(index as i32 + 1)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO orbit4_migrations VALUES(1)")
-            .execute(&mut *tx)
-            .await?;
-    } else {
-        anyhow::ensure!(versions == [1], "unsupported Orbit database version");
     }
     tx.commit().await?;
     let (events, _) = broadcast::channel(256);
@@ -137,6 +143,12 @@ async fn main() -> Result<()> {
         .route("/api/session", get(auth::me).delete(auth::logout))
         .route("/api/rooms", get(rooms::list).post(rooms::create))
         .route("/api/join", post(rooms::join))
+        .route("/api/search", get(library::search))
+        .route("/api/bookmarks", get(library::saved))
+        .route(
+            "/api/bookmarks/{room}/{seq}",
+            post(library::save).delete(library::remove),
+        )
         .route("/api/rooms/{id}/invite", post(rooms::invite))
         .route(
             "/api/rooms/{id}/messages",

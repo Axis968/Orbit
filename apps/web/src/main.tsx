@@ -5,6 +5,7 @@ import {create} from 'zustand';
 import {api,host,type Entry,type Room} from './api';
 import {merge} from './timeline';
 import {CallPanel} from './CallPanel';
+import {Library} from './Library';
 import './style.css';
 
 const client=new QueryClient({defaultOptions:{queries:{retry:1}}});
@@ -33,6 +34,11 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
  [paging,pageBusy]=useState(false),[code,inviteCode]=useState(''),[loaded,setLoaded]=useState(false);
  const latest=useRef<number|null>(null),attempt=useRef<{body:string,nonce:string}|null>(null);
  const log=useRef<HTMLDivElement>(null),follow=useRef(true);
+ const [saved,markSaved]=useState<number|null>(null);
+ async function bookmark(seq:number){
+  try{await api('bookmarks/'+room.id+'/'+seq,token,{});markSaved(seq);fail('');await client.invalidateQueries({queryKey:['library','bookmarks']});}
+  catch(e){fail(errorText(e));}
+ }
  useEffect(()=>{if(draft)localStorage.setItem(key,draft);else localStorage.removeItem(key);},[draft,key]);
  const path='rooms/'+room.id+'/';
  useEffect(()=>{
@@ -81,7 +87,7 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
  <div className="timeline" ref={log} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
  {older&&<button className="quiet" disabled={paging} onClick={previous}>Messages précédents</button>}
  {!messages.length&&<p className="muted">{loaded?'Ce salon attend son premier message.':'Chargement des messages…'}</p>}
- {messages.map(m=><article key={m.seq}><div className="avatar" aria-hidden="true">{m.username.slice(0,1).toUpperCase()}</div><div><b>{m.username}</b> <time title={new Date(m.created_ms).toLocaleString()}>{new Date(m.created_ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time><p>{m.body}</p></div></article>)}</div>
+ {messages.map(m=><article key={m.seq}><div className="avatar" aria-hidden="true">{m.username.slice(0,1).toUpperCase()}</div><div><b>{m.username}</b> <time title={new Date(m.created_ms).toLocaleString()}>{new Date(m.created_ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time><p>{m.body}</p></div><button className="bookmark quiet" aria-label="Enregistrer dans les favoris" title="Enregistrer dans les favoris" onClick={()=>void bookmark(m.seq)}>{saved===m.seq?'✓':'☆'}</button></article>)}</div>
  {error&&<p role="alert">{error}</p>}<form className="composer" onSubmit={send}><label className="sr-only" htmlFor="draft">Message</label>
  <textarea id="draft" placeholder="Écrire un message…" rows={2} maxLength={4000} value={draft} disabled={sending} onChange={e=>setDraft(e.target.value)}
  onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
@@ -101,6 +107,7 @@ function Workspace({token}:{token:string}){
  return <main className="shell"><aside><Brand/><h2>Mes salons</h2><nav aria-label="Salons">{rooms.data?.map(r=><button
  aria-current={current?.id===r.id?'page':undefined} className="room" key={r.id} onClick={()=>select(r.id)}><span aria-hidden="true">#</span>{r.name}</button>)}</nav>
  <div className="actions"><button className="quiet" onClick={()=>change('create')}>Créer un salon</button><button className="quiet" onClick={()=>change('join')}>Rejoindre</button></div>
+ <Library token={token}/>
  {mode&&<form key={mode} onSubmit={manage}><label>{mode==='create'?'Nom du salon':'Code d’invitation'}<input name="value" required autoFocus maxLength={mode==='create'?80:64}/></label><button disabled={busy}>Valider</button><button type="button" className="quiet" onClick={()=>change('')}>Annuler</button></form>}
  <footer><span>{me.data?.username}</span><button className="quiet" onClick={logout}>Déconnexion</button></footer>
  {(error||me.error||rooms.error)&&<p role="alert">{error||errorText(me.error??rooms.error)}</p>}</aside>
