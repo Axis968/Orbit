@@ -22,7 +22,7 @@ export function Library({token}:{token:string}){
  }
  return <div className="library"><button className="quiet" onClick={()=>open('search')}>Rechercher</button>
  <button className="quiet" onClick={()=>open('bookmarks')}>Favoris</button>
- <dialog ref={dialog} onClose={()=>setActive(false)} aria-labelledby="library-title">
+ <dialog ref={dialog} onClose={event=>{if(!event.currentTarget.open)setActive(false);}} aria-labelledby="library-title">
  <header><h2 id="library-title">{mode==='search'?'Rechercher des messages':'Messages favoris'}</h2><button className="quiet" onClick={()=>dialog.current?.close()}>Fermer</button></header>
  {mode==='search'&&<form onSubmit={e=>{e.preventDefault();search(entry.trim());move(0);}}><label>Texte à rechercher<input autoFocus maxLength={128} value={entry} onChange={e=>type(e.target.value)}/></label>
  <button disabled={!entry.trim()}>Lancer la recherche</button></form>}

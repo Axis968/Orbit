@@ -32,7 +32,10 @@ export async function verifyBrowser(base,archiveInvite) {
   await b.getByRole('button',{name:'Favoris',exact:true}).click();
   await expect(b.getByRole('dialog').locator('li p')).toHaveText('Orbit fonctionne');
   await b.getByRole('button',{name:'Retirer des favoris'}).click();await expect(b.getByText('Aucun favori enregistré.')).toBeVisible();
-  await b.keyboard.press('Escape');await b.keyboard.press('Control+k');
+  // Reopen before the browser delivers the previous dialog's queued close event.
+  await b.getByRole('button',{name:'Fermer',exact:true}).evaluate(button=>{
+   button.click();window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}));
+  });
   await b.getByLabel('Texte à rechercher').fill('coupure');await b.getByRole('button',{name:'Lancer la recherche'}).click();
   await expect(b.getByRole('dialog').locator('li p')).toHaveText('Pendant la coupure');await b.keyboard.press('Escape');
   await a.getByRole('button',{name:'Rejoindre le vocal'}).click();
