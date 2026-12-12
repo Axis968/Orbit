@@ -1,7 +1,7 @@
 // Isolated integration run. Requires the release binaries and a PostgreSQL bin directory.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
@@ -18,6 +18,7 @@ const rust = name => resolve('target/release', name + suffix);
 const tmp = await mkdtemp(join(tmpdir(), 'orbit4-check-'));
 const children = new Set();
 const password = randomBytes(24).toString('hex');
+const archiveInvite=process.env.ORBIT_BROWSER_TEST==='1'&&process.env.ORBIT_FRESH_DB!=='1'?randomBytes(32).toString('hex'):null;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 function start(command, args, env, ready) {
   const child = spawn(command,args,{windowsHide:true,env:{...process.env,...env},stdio:['ignore','pipe','pipe']});
@@ -53,7 +54,14 @@ try {
   const bootstrap=spawn(pg('postgres'),['--single','-D',data,'postgres'],{windowsHide:true,stdio:['pipe','pipe','pipe']});
   let diagnostics='';for(const out of [bootstrap.stdout,bootstrap.stderr])out.on('data',s=>{diagnostics+=s;});
   const booted=once(bootstrap,'exit');
-  bootstrap.stdin.end(firstSchema.replace(/\s+/g,' ')+'\nCREATE TABLE orbit4_migrations(version integer PRIMARY KEY); INSERT INTO orbit4_migrations VALUES(1);\n');
+  const archiveFixture=archiveInvite?[
+    "INSERT INTO orbit4.accounts(username,password_hash) VALUES('fixture','disabled')",
+    "INSERT INTO orbit4.rooms(name,owner,last_seq) SELECT 'Archives',id,100000 FROM orbit4.accounts WHERE username='fixture'",
+    "INSERT INTO orbit4.members SELECT id,owner FROM orbit4.rooms WHERE name='Archives'",
+    "INSERT INTO orbit4.messages(room,seq,sender,nonce,body) SELECT r.id,n,r.owner,n::text,'Archive '||n::text FROM orbit4.rooms r CROSS JOIN generate_series(1,100000) n WHERE r.name='Archives'",
+    "INSERT INTO orbit4.invites(digest,room) SELECT decode('"+createHash('sha256').update(archiveInvite).digest('hex')+"','hex'),id FROM orbit4.rooms WHERE name='Archives'"
+  ].join(';')+';':'';
+  bootstrap.stdin.end(firstSchema.replace(/\s+/g,' ')+'\nCREATE TABLE orbit4_migrations(version integer PRIMARY KEY); INSERT INTO orbit4_migrations VALUES(1);\n'+archiveFixture+'\n');
   assert.equal((await booted)[0],0,diagnostics);assert.doesNotMatch(diagnostics,/ERROR:|FATAL:/);
   }
   const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');
@@ -138,7 +146,7 @@ try {
     assert.equal((await api('rooms',a.token))[0].owner,true);
     if(process.env.ORBIT_BROWSER_TEST==='1'){
       const { verifyBrowser }=await import('../apps/web/check-browser.mjs');
-      await verifyBrowser(base);
+      await verifyBrowser(base,archiveInvite);
     }
     if(process.env.ORBIT_NATIVE_EXE){
       const {verifyDesktop}=await import('../apps/web/check-desktop.mjs');

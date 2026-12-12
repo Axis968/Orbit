@@ -1,6 +1,6 @@
 import {chromium,expect} from '@playwright/test';
 import {randomBytes} from 'node:crypto';
-export async function verifyBrowser(base) {
+export async function verifyBrowser(base,archiveInvite) {
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
  const contexts=[];
  try{
@@ -55,6 +55,17 @@ export async function verifyBrowser(base) {
   await expect.poll(samples,{timeout:10000}).toBeLessThan(.001);
   await a.getByRole('button',{name:'Raccrocher'}).click();
   await expect(b.locator('figcaption')).toHaveCount(0);
+  if(archiveInvite){
+   await a.getByRole('button',{name:'Rejoindre',exact:true}).click();
+   await a.getByLabel(/Code d.invitation/).fill(archiveInvite);await a.getByRole('button',{name:'Valider'}).click();
+   await expect(a.locator('article p').last()).toHaveText('Archive 100000');
+   expect(await a.locator('article').count()).toBeLessThan(40);
+   await a.getByRole('button',{name:'Messages précédents'}).click();
+   await expect(a.locator('article p').first()).toHaveText('Archive 99801');
+   await a.getByRole('button',{name:'Retour au direct'}).click();
+   await expect(a.locator('article p').last()).toHaveText('Archive 100000');
+   console.log('PASS 100,000 persisted messages: bounded DOM, prior page, return to live.');
+  }
   console.log('PASS authenticated WebRTC audio samples, mute, decoded video frames and disconnect (Chromium test devices).');
   console.log('PASS two independent browser contexts, invitation, delivery, mobile layout and offline catch-up.');
  }finally{await browser.close();}

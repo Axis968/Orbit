@@ -1,8 +1,12 @@
 param([Parameter(Mandatory)][string]$Installer,[Parameter(Mandatory)][string]$PgBin)
 $ErrorActionPreference = 'Stop'
 foreach ($hive in 'HKCU:', 'HKLM:') {
-    foreach ($sub in 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit Preview', 'Software\orbit\Orbit Preview','Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Orbit Preview') {
+    foreach ($sub in 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit Preview','Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Orbit Preview') {
         if (Test-Path (Join-Path $hive $sub)) { throw "A preview is already registered. Run this check under a fresh Windows account." }
+    }
+    $previous = Get-Item -LiteralPath (Join-Path $hive 'Software\orbit\Orbit Preview') -ErrorAction SilentlyContinue
+    if ($previous -and $previous.GetValue('') -and (Test-Path -LiteralPath (Join-Path $previous.GetValue('') 'orbit-desktop.exe'))) {
+        throw "An existing preview executable was found."
     }
 }
 $setup = (Resolve-Path -LiteralPath $Installer).Path

@@ -6,6 +6,7 @@ import {api,host,type Entry,type Room} from './api';
 import {merge} from './timeline';
 import {CallPanel} from './CallPanel';
 import {Library} from './Library';
+import {MessageTimeline} from './MessageTimeline';
 import './style.css';
 
 const client=new QueryClient({defaultOptions:{queries:{retry:1}}});
@@ -33,7 +34,7 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
  [status,connect]=useState('Connexion…'),[error,fail]=useState(''),[sending,sendBusy]=useState(false),[older,setOlder]=useState(false),
  [paging,pageBusy]=useState(false),[code,inviteCode]=useState(''),[loaded,setLoaded]=useState(false);
  const latest=useRef<number|null>(null),attempt=useRef<{body:string,nonce:string}|null>(null);
- const log=useRef<HTMLDivElement>(null),follow=useRef(true);
+ const [archive,viewPage]=useState<Entry[]|null>(null);
  const [saved,markSaved]=useState<number|null>(null);
  async function bookmark(seq:number){
   try{await api('bookmarks/'+room.id+'/'+seq,token,{});markSaved(seq);fail('');await client.invalidateQueries({queryKey:['library','bookmarks']});}
@@ -49,8 +50,8 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
     pending=false;const after=latest.current;
     const items=await api<Entry[]>(path+'messages'+(after===null?'':'?after='+after),token);
     if(!alive)return;
-    if(after===null){setOlder(items.length===100);setLoaded(true);}
-    if(items.length){latest.current=items[items.length-1]!.seq;setMessages(prev=>merge(prev,items));}
+    if(after===null)setLoaded(true);
+    if(items.length){latest.current=items[items.length-1]!.seq;setMessages(prev=>merge(prev,items).slice(-100));setOlder(latest.current>100);}
     else if(after===null)latest.current=0;
     if(after!==null && items.length===100)pending=true;
    }if(alive)fail('');}catch(e){if(alive)fail(errorText(e));}finally{busy=false;}
@@ -66,17 +67,17 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
   open();void sync();
   return ()=>{alive=false;clearTimeout(timer);if(ws){ws.onclose=null;ws.close();}};
  },[path,token]);
- useEffect(()=>{if(follow.current && log.current)log.current.scrollTop=log.current.scrollHeight;},[messages]);
  async function send(e:React.FormEvent){
   e.preventDefault();if(!draft.trim()||sending)return;
   if(attempt.current?.body!==draft)attempt.current={body:draft,nonce:crypto.randomUUID()};
-  sendBusy(true);try{await api(path+'messages',token,attempt.current);setDraft('');attempt.current=null;follow.current=true;fail('');}
+  sendBusy(true);try{await api(path+'messages',token,attempt.current);setDraft('');attempt.current=null;viewPage(null);fail('');}
   catch(e){fail(errorText(e));}finally{sendBusy(false);}
  }
- async function previous(){
-  const first=messages[0];if(!first)return;pageBusy(true);
-  try{const page=await api<Entry[]>(path+'messages?before='+first.seq,token);
-   setOlder(page.length===100);follow.current=false;setMessages(prev=>merge(prev,page));}
+ async function browse(direction:'before'|'after'){
+  const rows=archive??messages,cursor=direction==='before'?rows[0]:rows.at(-1);if(!cursor)return;pageBusy(true);
+  try{const page=await api<Entry[]>(path+'messages?'+direction+'='+cursor.seq,token);
+   if(direction==='after'&&(!page.length||page.at(-1)!.seq===latest.current))viewPage(null);
+   else if(page.length)viewPage(page);}
   catch(e){fail(errorText(e));}finally{pageBusy(false);}
  }
  return <section className="chat"><header><div><span className="caption">Salon privé</span><h1>{room.name}</h1></div>
@@ -84,10 +85,9 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
  {room.owner&&<button className="quiet" onClick={async()=>{try{inviteCode((await api<{code:string}>(path+'invite',token,{})).code);}catch(e){fail(errorText(e));}}}>Inviter</button>}</header>
  {code&&<div className="invite"><label>Invitation à usage unique · 24 h<input readOnly value={code} onFocus={e=>e.target.select()}/></label><button className="quiet" onClick={()=>inviteCode('')}>Fermer</button></div>}
  <CallPanel path={path} token={token}/>
- <div className="timeline" ref={log} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
- {older&&<button className="quiet" disabled={paging} onClick={previous}>Messages précédents</button>}
- {!messages.length&&<p className="muted">{loaded?'Ce salon attend son premier message.':'Chargement des messages…'}</p>}
- {messages.map(m=><article key={m.seq}><div className="avatar" aria-hidden="true">{m.username.slice(0,1).toUpperCase()}</div><div><b>{m.username}</b> <time title={new Date(m.created_ms).toLocaleString()}>{new Date(m.created_ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time><p>{m.body}</p></div><button className="bookmark quiet" aria-label="Enregistrer dans les favoris" title="Enregistrer dans les favoris" onClick={()=>void bookmark(m.seq)}>{saved===m.seq?'✓':'☆'}</button></article>)}</div>
+ {older&&<div className="history-nav">{(archive?.[0]?.seq??messages[0]?.seq??0)>1&&<button className="quiet" disabled={paging} onClick={()=>void browse('before')}>Messages précédents</button>}
+ {archive&&<><button className="quiet" disabled={paging} onClick={()=>void browse('after')}>Messages suivants</button><button className="quiet" disabled={paging} onClick={()=>viewPage(null)}>Retour au direct</button></>}</div>}
+ <MessageTimeline key={archive?.[0]?.seq??'live'} rows={archive??messages} live={!archive} loaded={loaded} saved={saved} bookmark={bookmark}/>
  {error&&<p role="alert">{error}</p>}<form className="composer" onSubmit={send}><label className="sr-only" htmlFor="draft">Message</label>
  <textarea id="draft" placeholder="Écrire un message…" rows={2} maxLength={4000} value={draft} disabled={sending} onChange={e=>setDraft(e.target.value)}
  onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
