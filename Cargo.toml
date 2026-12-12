@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/orbit-migration", "crates/orbit-server"]
+resolver = "2"
+
+[workspace.package]
+version = "4.0.0-dev.1"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres"] }
