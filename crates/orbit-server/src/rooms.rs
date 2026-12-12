@@ -102,7 +102,7 @@ pub async fn join(
     tx.commit().await?;
     Ok(Json(json!({"id":room})))
 }
-async fn membership(app: &App, user: i64, room: i64) -> Api<()> {
+pub async fn membership(app: &App, user: i64, room: i64) -> Api<()> {
     sqlx::query_scalar::<_, i32>("SELECT 1 FROM orbit4.members WHERE account=$1 AND room=$2")
         .bind(user)
         .bind(room)

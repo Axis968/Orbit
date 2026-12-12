@@ -4,6 +4,7 @@ import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query';
 import {create} from 'zustand';
 import {api,host,type Entry,type Room} from './api';
 import {merge} from './timeline';
+import {CallPanel} from './CallPanel';
 import './style.css';
 
 const client=new QueryClient({defaultOptions:{queries:{retry:1}}});
@@ -76,6 +77,7 @@ function Chat({room,user,token}:{room:Room,user:string,token:string}){
  <span role="status" className="connection">{status}</span>
  {room.owner&&<button className="quiet" onClick={async()=>{try{inviteCode((await api<{code:string}>(path+'invite',token,{})).code);}catch(e){fail(errorText(e));}}}>Inviter</button>}</header>
  {code&&<div className="invite"><label>Invitation à usage unique · 24 h<input readOnly value={code} onFocus={e=>e.target.select()}/></label><button className="quiet" onClick={()=>inviteCode('')}>Fermer</button></div>}
+ <CallPanel path={path} token={token}/>
  <div className="timeline" ref={log} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
  {older&&<button className="quiet" disabled={paging} onClick={previous}>Messages précédents</button>}
  {!messages.length&&<p className="muted">{loaded?'Ce salon attend son premier message.':'Chargement des messages…'}</p>}

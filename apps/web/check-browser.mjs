@@ -1,11 +1,11 @@
 import {chromium,expect} from '@playwright/test';
 import {randomBytes} from 'node:crypto';
 export async function verifyBrowser(base) {
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
  const contexts=[];
  try{
   async function register(username){
-   const context=await browser.newContext();contexts.push(context);
+   const context=await browser.newContext({permissions:['microphone','camera']});contexts.push(context);
    const p=await context.newPage();await p.goto(base);
    await p.getByRole('button',{name:'Créer un compte'}).click();
    await p.getByLabel('Pseudonyme').fill(username);await p.getByLabel('Mot de passe').fill(randomBytes(18).toString('hex'));
@@ -27,6 +27,27 @@ export async function verifyBrowser(base) {
   await a.getByRole('button',{name:'Envoyer'}).click();await contexts[1].setOffline(false);
   await expect(b.locator('article p').last()).toHaveText('Pendant la coupure',{timeout:30000});
   expect(await b.locator('article').count()).toBe(2);
+  await a.getByRole('button',{name:'Rejoindre le vocal'}).click();
+  await expect(a.getByText('Salon vocal rejoint')).toBeVisible();
+  await b.getByRole('button',{name:'Rejoindre le vocal'}).click();
+  await expect(b.locator('figcaption')).toHaveText('ui_alice · Connecté',{timeout:15000});
+  await a.getByRole('button',{name:'Activer la caméra'}).click();
+  await expect.poll(()=>b.locator('video').evaluate(v=>v.getVideoPlaybackQuality().totalVideoFrames),{timeout:10000}).toBeGreaterThan(2);
+  const samples=()=>b.locator('video').evaluate(async v=>{
+   const ctx=new AudioContext(), meter=ctx.createAnalyser();
+   try {
+    ctx.createMediaStreamSource(new MediaStream(v.srcObject.getAudioTracks())).connect(meter);
+    await ctx.resume();const values=new Float32Array(meter.fftSize);let max=0;
+    for(let i=0;i<15;i++){await new Promise(r=>setTimeout(r,40));meter.getFloatTimeDomainData(values);for(const n of values)max=Math.max(max,Math.abs(n));}
+    return max;
+   }finally{await ctx.close();}
+  });
+  await expect.poll(samples,{timeout:10000}).toBeGreaterThan(.001);
+  await a.getByRole('button',{name:'Couper le micro'}).click();
+  await expect.poll(samples,{timeout:10000}).toBeLessThan(.001);
+  await a.getByRole('button',{name:'Raccrocher'}).click();
+  await expect(b.locator('figcaption')).toHaveCount(0);
+  console.log('PASS authenticated WebRTC audio samples, mute, decoded video frames and disconnect (Chromium test devices).');
   console.log('PASS two independent browser contexts, invitation, delivery, mobile layout and offline catch-up.');
  }finally{await browser.close();}
 }

@@ -1,5 +1,6 @@
 mod auth;
 mod rooms;
+mod voice;
 
 use anyhow::Result;
 use axum::{
@@ -26,6 +27,8 @@ struct App {
     budget: Arc<Mutex<(Instant, u32)>>,
     dummy: Arc<String>,
     events: broadcast::Sender<i64>,
+    calls: voice::Calls,
+    ice: Arc<voice::Ice>,
 }
 
 struct Error(StatusCode, &'static str);
@@ -116,6 +119,8 @@ async fn main() -> Result<()> {
         budget: Arc::new(Mutex::new((Instant::now(), 0))),
         dummy: Arc::new(auth::hash_password(&auth::token())?),
         events,
+        calls: Default::default(),
+        ice: Arc::new(voice::Ice::load()?),
     };
     let cors = CorsLayer::new()
         .allow_origin([
@@ -138,6 +143,7 @@ async fn main() -> Result<()> {
             get(rooms::history).post(rooms::send),
         )
         .route("/api/rooms/{id}/live", get(rooms::live))
+        .route("/api/rooms/{id}/call", get(voice::call))
         .layer(DefaultBodyLimit::max(32 * 1024))
         .layer(cors)
         .with_state(app)
