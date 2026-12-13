@@ -4,7 +4,7 @@
 
 Cette branche contient le client Tauri pour Windows, le client web et le serveur Rust/PostgreSQL. Le client de bureau attend le serveur sur `127.0.0.1:7404`. Pour essayer les comptes, les salons privés, la messagerie et les appels, suivez le [guide de démarrage](docs/rust-preview.md). La [matrice de validation](IMPLEMENTATION_STATUS.md) détaille les fonctions disponibles, les essais et les écarts avant une publication stable.
 
-## Édition Electron
+## Édition Rust
 
 La version distribuée est **3.0.0**. La branche de développement **3.1.0-dev.1** ajoute les fils de discussion, les pièces jointes privées, les messages vocaux, les contacts, les profils et la double authentification. La [matrice de suivi](docs/suivi-3.1.md) indique les scénarios testés et les critères de publication restants.
 
