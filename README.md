@@ -20,7 +20,7 @@ Sur tes propres messages, utilise **Modifier** ou **Supprimer**. Si deux session
 
 L’installateur x64 est distribué en préversion non signée. Le journal des évolutions se trouve dans CHANGELOG.md.
 
-Orbit est une application Electron avec un service Node.js local et une base SQLite persistante. L’application fonctionne hors hébergement : ses comptes, communautés et messages sont enregistrés sur le PC qui l’exécute.
+Orbit est une application Rust avec un service Node.js local et une base SQLite persistante. L’application fonctionne hors hébergement : ses comptes, communautés et messages sont enregistrés sur le PC qui l’exécute.
 
 ## Construire l’installateur Windows
 
