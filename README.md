@@ -6,7 +6,7 @@ Cette branche contient le client Tauri pour Windows, le client web et le serveur
 
 ## Édition Rust
 
-La version distribuée est **3.0.0**. La branche de développement **3.1.0-dev.1** ajoute les fils de discussion, les pièces jointes privées, les messages vocaux, les contacts, les profils et la double authentification. La [matrice de suivi](docs/suivi-3.1.md) indique les scénarios testés et les critères de publication restants.
+La version distribuée est **4.0.0**. La branche de développement **4.1.0dev** ajoute les fils de discussion, les pièces jointes privées, les messages vocaux, les contacts, les profils et la double authentification. La [matrice de suivi](docs/suivi-3.1.md) indique les scénarios testés et les critères de publication restants.
 
 Dans le compositeur, **Micro** démarre un message vocal. Un second clic envoie l’enregistrement, **Échap** l’annule. La limite est d’une minute. Pendant un appel, tu peux changer de microphone ou de caméra dans les réglages audio. Le partage d’écran sous Windows propose séparément l’audio système.
 
